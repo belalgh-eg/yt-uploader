@@ -1,0 +1,70 @@
+{
+  "app": "YT Uploader",
+  "package": "com.ytuploader",
+  "repo": "https://github.com/belalgh-eg/yt-uploader",
+  "current": {
+    "versionCode": 5,
+    "versionName": "1.4",
+    "releaseDate": "2026-12-21",
+    "releaseUrl": "https://github.com/belalgh-eg/yt-uploader/releases/tag/v1.4",
+    "apk": "https://github.com/belalgh-eg/yt-uploader/releases/download/v1.4/yt-uploader.apk"
+  },
+  "patches": [
+    {
+      "versionCode": 1,
+      "versionName": "1.0",
+      "releaseDate": "2026-12-21",
+      "title": "أول إصدار",
+      "changes": [
+        "رفع لينك فيديو إلى قناة يوتيوب عبر GitHub Actions (تنزيل ورفع على السيرفر، مش على التليفون)",
+        "متابعة حالة التشغيل وعرض لينك المشاهدة عند الانتهاء",
+        "إدخال توكن GitHub مرة واحدة وحفظه على التليفون"
+      ]
+    },
+    {
+      "versionCode": 2,
+      "versionName": "1.1",
+      "releaseDate": "2026-12-21",
+      "title": "إضافة gofile + تغيير الاسم",
+      "changes": [
+        "زرار رفع ملف من التليفون إلى gofile مع نسخ لينك التحميل تلقائياً",
+        "إنشاء حساب gofile guest تلقائياً وحفظه على التليفون",
+        "تغيير اسم التطبيق الظاهر إلى YT Uploader",
+        "توقيع كل النسخ بمفتاح واحد ثابت"
+      ]
+    },
+    {
+      "versionCode": 3,
+      "versionName": "1.2",
+      "releaseDate": "2026-12-21",
+      "title": "توحيد الهوية",
+      "changes": [
+        "تغيير الـpackage إلى com.ytuploader",
+        "تغيير اسم الريبو إلى yt-uploader وتحديث كل الروابط في التطبيق"
+      ]
+    },
+    {
+      "versionCode": 4,
+      "versionName": "1.3",
+      "releaseDate": "2026-12-21",
+      "title": "إدارة التوكن",
+      "changes": [
+        "تأكيد حفظ توكن GitHub على التليفون بعد أول إدخال",
+        "زرار تغيير توكن GitHub (مسح وإعادة إدخال)",
+        "زرار إعادة تعيين حساب gofile",
+        "إضافة فحص تحديث ذاتي (اتشال في 1.4)"
+      ]
+    },
+    {
+      "versionCode": 5,
+      "versionName": "1.4",
+      "releaseDate": "2026-12-21",
+      "title": "إزالة التحديث الذاتي + باتش مانيفست",
+      "changes": [
+        "إزالة فحص التحديث الذاتي وتحميل وتثبيت الـAPK من داخل التطبيق",
+        "إزالة صلاحية REQUEST_INSTALL_PACKAGES من الـmanifest",
+        "إضافة patch-manifest.json و CHANGELOG.md داخل التطبيق (assets) وفي الريبو"
+      ]
+    }
+  ]
+}
