@@ -7,6 +7,7 @@ on:
       - 'res/**'
       - 'AndroidManifest.xml'
       - 'build.sh'
+      - 'version.json'
       - '.github/workflows/build-apk.yml'
 jobs:
   build:
@@ -21,9 +22,13 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "platforms;android-34" "build-tools;34.0.0" >/dev/null
-      - name: Build debug APK
-        run: bash build.sh instinct-uploader.apk
+      - name: Build signed APK
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          KEYSTORE_ALIAS: ${{ secrets.KEYSTORE_ALIAS }}
+        run: bash build.sh yt-uploader.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: instinct-uploader-apk
-          path: instinct-uploader.apk
+          name: yt-uploader-apk
+          path: yt-uploader.apk
