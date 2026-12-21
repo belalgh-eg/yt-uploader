@@ -39,8 +39,8 @@ public class MainActivity extends Activity {
     private static final String OWNER = "belalgh-eg";
     private static final String REPO = "yt-uploader";
     private static final String WORKFLOW = "upload.yml";
-    private static final int VERSION_CODE = 10;
-    private static final String VERSION_NAME = "1.9";
+    private static final int VERSION_CODE = 11;
+    private static final String VERSION_NAME = "1.10";
 
     private EditText linkBox;
     private CheckBox privateBox;
@@ -49,8 +49,8 @@ public class MainActivity extends Activity {
     private TextView status;
     private SharedPreferences prefs;
     private Button gofileButton;
-    private Button stopButton;
     private Button driveButton;
+    private Button stopButton;
     private volatile boolean cancelled = false;
     private volatile long currentRunId = 0;
     private String lastDirect = null;
@@ -80,6 +80,13 @@ public class MainActivity extends Activity {
         hint.setPadding(0, 12, 0, 24);
         root.addView(hint);
 
+        TextView ytNote = new TextView(this);
+        ytNote.setText("يوتيوب: السيرفر بيحاول ينزّل منه، بس يوتيوب بيرفضه دلوقتي (محتاج كوكيز الحساب). لو فشل هتقولك السبب على الشاشة.");
+        ytNote.setTextSize(12);
+        ytNote.setTextColor(Color.parseColor("#f0b400"));
+        ytNote.setPadding(0, 0, 0, 16);
+        root.addView(ytNote);
+
         linkBox = new EditText(this);
         linkBox.setHint("https://www.facebook.com/reel/...");
         linkBox.setSingleLine(false);
@@ -95,9 +102,22 @@ public class MainActivity extends Activity {
         privateBox.setChecked(false);
         root.addView(privateBox);
 
+        privateBox = new CheckBox(this);
+        privateBox.setText("ارفع الفيديو private");
+        privateBox.setTextColor(Color.WHITE);
+        privateBox.setChecked(false);
+        root.addView(privateBox);
+
         runButton = new Button(this);
         runButton.setText("ارفع على يوتيوب");
         root.addView(runButton);
+
+        Button ytButton = new Button(this);
+        ytButton.setText("نزّل من يوتيوب");
+        root.addView(ytButton);
+        ytButton.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { startYoutube(); }
+        });
 
         gofileButton = new Button(this);
         gofileButton.setText("ارفع اللينك على gofile");
@@ -137,7 +157,6 @@ public class MainActivity extends Activity {
         localGofile.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { pickFile(); }
         });
-
 
         Button changeToken = new Button(this);
         changeToken.setText("تغيير توكن GitHub");
@@ -214,8 +233,6 @@ public class MainActivity extends Activity {
         cancelled = false;
         currentRunId = 0;
         runButton.setEnabled(false);
-        gofileButton.setEnabled(false);
-        driveButton.setEnabled(false);
         say("gofile".equals(dest) ? "ببدأ التنزيل والرفع على gofile من GitHub…"
                 : "drive".equals(dest) ? "ببدأ التنزيل والرفع على Google Drive من GitHub…"
                 : "ببدأ التشغيل على GitHub…");
@@ -252,7 +269,9 @@ public class MainActivity extends Activity {
                             say("تم الرفع ✅\n" + link + "\n\n(اتنسخ على الكليب بورد)");
                             copyToClipboard(link);
                             runOnUiThread(new Runnable() {
-                                public void run() { downloadButton.setVisibility(lastDirect != null ? View.VISIBLE : View.GONE); }
+                                public void run() {
+                                    downloadButton.setVisibility(lastDirect != null ? View.VISIBLE : View.GONE);
+                                }
                             });
                         } else {
                             say("التشغيل نجح بس ملقيتش سطر النتيجة في اللوج.\nhttps://github.com/" + OWNER + "/" + REPO + "/actions/runs/" + runId);
@@ -265,7 +284,7 @@ public class MainActivity extends Activity {
                 say("خطأ: " + e.getMessage());
             } finally {
                 runOnUiThread(new Runnable() {
-                    public void run() { runButton.setEnabled(true); gofileButton.setEnabled(true); driveButton.setEnabled(true); }
+                    public void run() { runButton.setEnabled(true); }
                 });
             }
           }
@@ -386,8 +405,6 @@ public class MainActivity extends Activity {
         final Uri uri = data.getData();
         final String name = displayName(uri);
         final long size = displaySize(uri);
-        gofileButton.setEnabled(false);
-        driveButton.setEnabled(false);
         say("بيرفع " + name + " على gofile…");
         new Thread(new Runnable() {
             public void run() {
@@ -401,7 +418,7 @@ public class MainActivity extends Activity {
                     say("فشل الرفع على gofile: " + e.getMessage());
                 } finally {
                     runOnUiThread(new Runnable() {
-                        public void run() { gofileButton.setEnabled(true); }
+                        public void run() { runButton.setEnabled(true); }
                     });
                 }
             }
@@ -542,7 +559,7 @@ public class MainActivity extends Activity {
                     say("اتوقف محلياً (مش قادر أكنسل على GitHub: " + e.getMessage() + ")");
                 }
                 runOnUiThread(new Runnable() {
-                    public void run() { runButton.setEnabled(true); gofileButton.setEnabled(true); driveButton.setEnabled(true); }
+                    public void run() { runButton.setEnabled(true); }
                 });
             }
         }).start();
@@ -562,5 +579,15 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             say("فشل التنزيل: " + e.getMessage());
         }
+    }
+
+    private void startYoutube() {
+        String url = linkBox.getText().toString().trim();
+        if (!(url.contains("youtu.be") || url.contains("youtube.com"))) {
+            say("الزرار ده للينكات يوتيوب بس. الصق لينك يوتيوب في الخانة الأول.");
+            return;
+        }
+        say("يوتيوب: بيحاول ينزّل على السيرفر… لو يوتيوب رفض هيظهر السبب هنا.");
+        startJob("gofile");
     }
 }
