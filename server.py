@@ -104,8 +104,12 @@ def _drive_download(fid, dest_dir, progress):
 def _ytdlp(binary, url, dest_dir, progress):
     progress(5, 'بينزّل من الرابط…')
     out = os.path.join(dest_dir, 'source.%(ext)s')
+    extra = []
+    node = shutil.which('node')
+    if node:
+        extra = ['--js-runtimes', 'node']
     p = subprocess.run([binary, '-f', 'bv*+ba/b', '--merge-output-format', 'mp4',
-                        '-o', out, '--no-playlist', url],
+                        '-o', out, '--no-playlist'] + extra + [url],
                        capture_output=True, text=True, timeout=3600)
     if p.returncode != 0:
         tail = (p.stderr or '').strip().splitlines()[-3:]
