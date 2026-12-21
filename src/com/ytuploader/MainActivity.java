@@ -40,11 +40,11 @@ import java.util.zip.ZipInputStream;
 public class MainActivity extends Activity {
 
     private static final String OWNER = "belalgh-eg";
-    private static final String REPO = "instinct-uploader";
+    private static final String REPO = "yt-uploader";
     private static final String WORKFLOW = "upload.yml";
-    private static final int VERSION_CODE = 2;
-    private static final String VERSION_NAME = "1.1";
-    private static final String VERSION_URL = "https://raw.githubusercontent.com/belalgh-eg/instinct-uploader/main/version.json";
+    private static final int VERSION_CODE = 3;
+    private static final String VERSION_NAME = "1.2";
+    private static final String VERSION_URL = "https://raw.githubusercontent.com/belalgh-eg/yt-uploader/main/version.json";
     private long downloadId = -1;
 
     private EditText linkBox;
