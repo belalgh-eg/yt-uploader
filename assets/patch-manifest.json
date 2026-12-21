@@ -3,11 +3,11 @@
   "package": "com.ytuploader",
   "repo": "https://github.com/belalgh-eg/yt-uploader",
   "current": {
-    "versionCode": 8,
-    "versionName": "1.7",
+    "versionCode": 9,
+    "versionName": "1.8",
     "releaseDate": "2026-12-21",
-    "releaseUrl": "https://github.com/belalgh-eg/yt-uploader/releases/tag/v1.7",
-    "apk": "https://github.com/belalgh-eg/yt-uploader/releases/download/v1.7/yt-uploader.apk"
+    "releaseUrl": "https://github.com/belalgh-eg/yt-uploader/releases/tag/v1.8",
+    "apk": "https://github.com/belalgh-eg/yt-uploader/releases/download/v1.8/yt-uploader.apk"
   },
   "patches": [
     {
@@ -95,6 +95,16 @@
       "changes": [
         "بعد رفع gofile: زرار «نزّل الملف على التليفون» بينزّل الفيديو في مجلد Downloads بإشعار تقدم",
         "التنزيل مش تثبيت، فمش محتاج صلاحية REQUEST_INSTALL_PACKAGES"
+      ]
+    },
+    {
+      "versionCode": 9,
+      "versionName": "1.8",
+      "releaseDate": "2026-12-21",
+      "title": "Google Drive",
+      "changes": [
+        "مسار Google Drive باللينك: السيرفر ينزّل الفيديو ويرفعه في مجلد YT Uploader على درايف ويرجّع لينك الملف",
+        "اللينك بيتعرض على الشاشة ويتنسخ تلقائياً"
       ]
     }
   ]
