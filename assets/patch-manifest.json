@@ -3,11 +3,11 @@
   "package": "com.ytuploader",
   "repo": "https://github.com/belalgh-eg/yt-uploader",
   "current": {
-    "versionCode": 9,
-    "versionName": "1.8",
+    "versionCode": 10,
+    "versionName": "1.9",
     "releaseDate": "2026-12-21",
-    "releaseUrl": "https://github.com/belalgh-eg/yt-uploader/releases/tag/v1.8",
-    "apk": "https://github.com/belalgh-eg/yt-uploader/releases/download/v1.8/yt-uploader.apk"
+    "releaseUrl": "https://github.com/belalgh-eg/yt-uploader/releases/tag/v1.9",
+    "apk": "https://github.com/belalgh-eg/yt-uploader/releases/download/v1.9/yt-uploader.apk"
   },
   "patches": [
     {
@@ -105,6 +105,17 @@
       "changes": [
         "مسار Google Drive باللينك: السيرفر ينزّل الفيديو ويرفعه في مجلد YT Uploader على درايف ويرجّع لينك الملف",
         "اللينك بيتعرض على الشاشة ويتنسخ تلقائياً"
+      ]
+    },
+    {
+      "versionCode": 10,
+      "versionName": "1.9",
+      "releaseDate": "2026-12-21",
+      "title": "خيار المشاركة",
+      "changes": [
+        "checkbox «خلي الملف قابل للمشاركة» جانب مسار الدرايف",
+        "لو متعَلّمش، ملف الدرايف يفضل على حساباته بس",
+        "الخيار بيتبعت للـworkflow كـinput اسمه share"
       ]
     }
   ]
