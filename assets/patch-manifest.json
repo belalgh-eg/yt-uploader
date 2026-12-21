@@ -3,11 +3,11 @@
   "package": "com.ytuploader",
   "repo": "https://github.com/belalgh-eg/yt-uploader",
   "current": {
-    "versionCode": 5,
-    "versionName": "1.4",
+    "versionCode": 7,
+    "versionName": "1.6",
     "releaseDate": "2026-12-21",
-    "releaseUrl": "https://github.com/belalgh-eg/yt-uploader/releases/tag/v1.4",
-    "apk": "https://github.com/belalgh-eg/yt-uploader/releases/download/v1.4/yt-uploader.apk"
+    "releaseUrl": "https://github.com/belalgh-eg/yt-uploader/releases/tag/v1.6",
+    "apk": "https://github.com/belalgh-eg/yt-uploader/releases/download/v1.6/yt-uploader.apk"
   },
   "patches": [
     {
@@ -64,6 +64,27 @@
         "إزالة فحص التحديث الذاتي وتحميل وتثبيت الـAPK من داخل التطبيق",
         "إزالة صلاحية REQUEST_INSTALL_PACKAGES من الـmanifest",
         "إضافة patch-manifest.json و CHANGELOG.md داخل التطبيق (assets) وفي الريبو"
+      ]
+    },
+    {
+      "versionCode": 6,
+      "versionName": "1.5",
+      "releaseDate": "2026-12-21",
+      "title": "gofile باللينك",
+      "changes": [
+        "مسار gofile بقى زي يوتيوب: تلزق اللينك والتطبيق يشغّل GitHub Action ينزّل الفيديو ويرفعه على gofile من السيرفر",
+        "اللينك الراجع من gofile بيتعرض على الشاشة ويتنسخ على الكليب بورد تلقائياً",
+        "زرار رفع ملف من التليفون على gofile فضل موجود كخيار إضافي"
+      ]
+    },
+    {
+      "versionCode": 7,
+      "versionName": "1.6",
+      "releaseDate": "2026-12-21",
+      "title": "إيقاف العملية",
+      "changes": [
+        "زرار إيقاف العملية: بيوقف المتابعة وبيكنسل الـworkflow run الحالي من GitHub API",
+        "بيشتغل مع مسار يوتيوب ومسار gofile"
       ]
     }
   ]
