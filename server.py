@@ -26,6 +26,41 @@ LOCK = threading.Lock()
 UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36'
 
 
+def _retry_after_seconds(headers):
+    """Retry-After as seconds (int form or HTTP-date). None when absent/invalid."""
+    raw = (headers or {}).get('Retry-After')
+    if not raw:
+        return None
+    raw = str(raw).strip()
+    try:
+        v = int(raw)
+        return v if v >= 0 else None
+    except ValueError:
+        pass
+    try:
+        from email.utils import parsedate_to_datetime
+        import datetime
+        dt = parsedate_to_datetime(raw)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=datetime.timezone.utc)
+        delta = (dt - datetime.datetime.now(datetime.timezone.utc)).total_seconds()
+        return max(0, int(delta))
+    except Exception:
+        return None
+
+
+def _rate_limited(url, headers):
+    wait = _retry_after_seconds(headers)
+    where = url.split('/')[2] if '://' in url else url
+    if wait is None:
+        return RuntimeError(f'{where} حَدّ الطلبات (429) من غير ما يقول استنى قد إيه. '
+                            f'مش هنعيد المحاولة على طول عشان ما نطوّلش العقاب — جرّب بعد شوية.')
+    mins, secs = divmod(wait, 60)
+    human = (f'{mins} دقيقة' + (f' و{secs} ثانية' if secs else '')) if mins else f'{secs} ثانية'
+    return RuntimeError(f'{where} حَدّ الطلبات (429) وقال استنى {human}. '
+                        f'مش هنبعت طلبات تانية للموقع ده قبل كده.')
+
+
 # ---------- oauth ----------
 def _client():
     raw = os.environ.get('CLIENT_JSON')
@@ -112,10 +147,15 @@ def _ytdlp(binary, url, dest_dir, progress):
     if ck and os.path.exists(ck):
         extra += ['--cookies', ck]
     p = subprocess.run([binary, '-f', 'bv*+ba/b', '--merge-output-format', 'mp4',
-                        '-o', out, '--no-playlist'] + extra + [url],
+                        '-o', out, '--no-playlist', '--sleep-requests', '1',
+                        '--retries', '3', '--retry-sleep', '15'] + extra + [url],
                        capture_output=True, text=True, timeout=3600)
     if p.returncode != 0:
-        tail = (p.stderr or '').strip().splitlines()[-3:]
+        err = (p.stderr or '')
+        tail = err.strip().splitlines()[-3:]
+        if '429' in err or 'Too Many Requests' in err or 'Retry-After' in err:
+            raise RuntimeError('الموقع حَدّ الطلبات (429). وقّفنا المحاولات عشان ما نطوّلش العقاب — '
+                               'جرّب تاني بعد شوية. | ' + ' | '.join(tail)[:300])
         raise RuntimeError('التنزيل فشل: ' + ' | '.join(tail)[:400])
     for f in os.listdir(dest_dir):
         if f.startswith('source.'):
@@ -126,6 +166,8 @@ def _ytdlp(binary, url, dest_dir, progress):
 def _http_download(url, dest_dir, progress):
     out = os.path.join(dest_dir, 'source.mp4')
     with requests.get(url, stream=True, timeout=120, headers={'User-Agent': UA}) as r:
+        if r.status_code == 429:
+            raise _rate_limited(url, r.headers)
         r.raise_for_status()
         ctype = r.headers.get('Content-Type', '')
         if 'text/html' in ctype:
