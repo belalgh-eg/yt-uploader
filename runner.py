@@ -73,7 +73,10 @@ def gofile_upload(path, progress):
     if data.get('status') != 'ok':
         raise RuntimeError('gofile رد: ' + str(data)[:300])
     progress(95, f'اترفع {size/1e6:.1f} ميجا على gofile')
-    return data['data']['downloadPage']
+    d = data['data']
+    direct = f"https://{srv}.gofile.io/download/web/{d['id']}/{d['name']}"
+    print('GOFILE_DIRECT', direct)
+    return d['downloadPage']
 
 
 if __name__ == '__main__':
