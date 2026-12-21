@@ -39,8 +39,8 @@ public class MainActivity extends Activity {
     private static final String OWNER = "belalgh-eg";
     private static final String REPO = "yt-uploader";
     private static final String WORKFLOW = "upload.yml";
-    private static final int VERSION_CODE = 8;
-    private static final String VERSION_NAME = "1.7";
+    private static final int VERSION_CODE = 9;
+    private static final String VERSION_NAME = "1.8";
 
     private EditText linkBox;
     private CheckBox privateBox;
@@ -49,6 +49,7 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private Button gofileButton;
     private Button stopButton;
+    private Button driveButton;
     private volatile boolean cancelled = false;
     private volatile long currentRunId = 0;
     private String lastDirect = null;
@@ -109,6 +110,13 @@ public class MainActivity extends Activity {
             public void onClick(View v) { downloadFile(); }
         });
 
+        driveButton = new Button(this);
+        driveButton.setText("ارفع اللينك على Google Drive");
+        root.addView(driveButton);
+        driveButton.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { startJob("drive"); }
+        });
+
         stopButton = new Button(this);
         stopButton.setText("إيقاف العملية");
         root.addView(stopButton);
@@ -154,10 +162,10 @@ public class MainActivity extends Activity {
         setContentView(scroll);
 
         runButton.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { startJob(false); }
+            public void onClick(View v) { startJob("youtube"); }
         });
         gofileButton.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { startJob(true); }
+            public void onClick(View v) { startJob("gofile"); }
         });
 
         say("الإصدار " + VERSION_NAME + (token().isEmpty() ? "" : " — التوكن محفوظ على التليفون ✅"));
@@ -191,7 +199,7 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void startJob(final boolean toGofile) {
+    private void startJob(final String dest) {
         final String url = linkBox.getText().toString().trim();
         if (url.isEmpty()) { say("الصق لينك الأول."); return; }
         if (token().isEmpty()) { askToken(); return; }
@@ -200,12 +208,15 @@ public class MainActivity extends Activity {
         currentRunId = 0;
         runButton.setEnabled(false);
         gofileButton.setEnabled(false);
-        say(toGofile ? "ببدأ التنزيل والرفع على gofile من GitHub…" : "ببدأ التشغيل على GitHub…");
+        driveButton.setEnabled(false);
+        say("gofile".equals(dest) ? "ببدأ التنزيل والرفع على gofile من GitHub…"
+                : "drive".equals(dest) ? "ببدأ التنزيل والرفع على Google Drive من GitHub…"
+                : "ببدأ التشغيل على GitHub…");
         new Thread(new Runnable() {
           public void run() {
             try {
                 long t0 = System.currentTimeMillis() / 1000L;
-                int code = dispatch(url, priv, toGofile);
+                int code = dispatch(url, priv, dest);
                 if (code != 204) {
                     say("فشل بدء التشغيل (HTTP " + code + ").\nاتأكد إن التوكن صح وعنده صلاحية Actions.");
                     return;
@@ -226,9 +237,10 @@ public class MainActivity extends Activity {
                             say("التشغيل خلص بـ" + cc + ".\nالتفاصيل: https://github.com/" + OWNER + "/" + REPO + "/actions/runs/" + runId);
                             return;
                         }
-                        String marker = toGofile ? "GOFILE https://" : "WATCH https://";
+                        String marker = "gofile".equals(dest) ? "GOFILE https://"
+                                : "drive".equals(dest) ? "DRIVE https://" : "WATCH https://";
                         String link = linkFromLogs(runId, marker);
-                        lastDirect = toGofile ? linkFromLogs(runId, "GOFILE_DIRECT https://") : null;
+                        lastDirect = "gofile".equals(dest) ? linkFromLogs(runId, "GOFILE_DIRECT https://") : null;
                         if (link != null) {
                             say("تم الرفع ✅\n" + link + "\n\n(اتنسخ على الكليب بورد)");
                             copyToClipboard(link);
@@ -246,7 +258,7 @@ public class MainActivity extends Activity {
                 say("خطأ: " + e.getMessage());
             } finally {
                 runOnUiThread(new Runnable() {
-                    public void run() { runButton.setEnabled(true); gofileButton.setEnabled(true); }
+                    public void run() { runButton.setEnabled(true); gofileButton.setEnabled(true); driveButton.setEnabled(true); }
                 });
             }
           }
@@ -265,7 +277,7 @@ public class MainActivity extends Activity {
         return c;
     }
 
-    private int dispatch(String videoUrl, boolean priv, boolean toGofile) throws Exception {
+    private int dispatch(String videoUrl, boolean priv, String dest) throws Exception {
         HttpURLConnection c = open("https://api.github.com/repos/" + OWNER + "/" + REPO
                 + "/actions/workflows/" + WORKFLOW + "/dispatches", "POST");
         c.setDoOutput(true);
@@ -274,7 +286,7 @@ public class MainActivity extends Activity {
         inputs.put("video_url", videoUrl);
         inputs.put("privacy", priv ? "private" : "public");
         inputs.put("title", "");
-        inputs.put("destination", toGofile ? "gofile" : "youtube");
+        inputs.put("destination", dest);
         JSONObject body = new JSONObject();
         body.put("ref", "main");
         body.put("inputs", inputs);
@@ -367,6 +379,7 @@ public class MainActivity extends Activity {
         final String name = displayName(uri);
         final long size = displaySize(uri);
         gofileButton.setEnabled(false);
+        driveButton.setEnabled(false);
         say("بيرفع " + name + " على gofile…");
         new Thread(new Runnable() {
             public void run() {
@@ -521,7 +534,7 @@ public class MainActivity extends Activity {
                     say("اتوقف محلياً (مش قادر أكنسل على GitHub: " + e.getMessage() + ")");
                 }
                 runOnUiThread(new Runnable() {
-                    public void run() { runButton.setEnabled(true); gofileButton.setEnabled(true); }
+                    public void run() { runButton.setEnabled(true); gofileButton.setEnabled(true); driveButton.setEnabled(true); }
                 });
             }
         }).start();
