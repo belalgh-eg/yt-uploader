@@ -5,6 +5,7 @@ on:
     paths:
       - 'src/**'
       - 'res/**'
+      - 'assets/**'
       - 'AndroidManifest.xml'
       - 'build.sh'
       - 'version.json'

@@ -35,11 +35,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Install
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg
-          pip install -q -r requirements.txt "yt-dlp[default,curl-cffi]"
+          pip install -q -U -r requirements.txt "yt-dlp[default,curl-cffi]"
+          yt-dlp --version; node --version
       - name: Prepare cookies (optional)
         env:
           YT_COOKIES_B64: ${{ secrets.YT_COOKIES_B64 }}
