@@ -22,6 +22,7 @@ def main():
     tags = [t.strip() for t in (os.environ.get('TAGS') or '').split(',') if t.strip()]
     publish = (os.environ.get('PRIVACY') or 'public').strip().lower() != 'private'
     destination = (os.environ.get('DESTINATION') or 'youtube').strip().lower()
+    share = (os.environ.get('SHARE') or '0').strip() in ('1', 'true', 'yes')
 
     def progress(pct, msg):
         print(f'[{pct:5.1f}%] {msg}', flush=True)
@@ -31,7 +32,7 @@ def main():
         path = server.resolve_and_download(url, tmp, progress)
         progress(55, f'نزل الملف: {os.path.getsize(path)/1e6:.1f} ميجا')
         if destination == 'drive':
-            link = drive_upload(path, progress)
+            link = drive_upload(path, progress, share)
             print('DRIVE', link)
             _summary(f'- file: {os.path.basename(path)}\n- drive: {link}\n')
             return 0
@@ -56,7 +57,7 @@ def _summary(text):
             f.write('### Uploaded\n\n' + text)
 
 
-def drive_upload(path, progress):
+def drive_upload(path, progress, share=False):
     """Upload one file to the 'YT Uploader' folder in the user's Drive. Returns the file link."""
     raw = os.environ.get('GDRIVE_TOKEN_JSON') or ''
     if not raw:
@@ -102,6 +103,11 @@ def drive_upload(path, progress):
     if r.status_code not in (200, 201):
         raise RuntimeError(f'درايف رفض الرفع ({r.status_code}): {r.text[:300]}')
     d = r.json()
+    if share:
+        pr = requests.post(
+            f'https://www.googleapis.com/drive/v3/files/{d["id"]}/permissions',
+            headers=auth, json={'role': 'reader', 'type': 'anyone'}, timeout=60)
+        progress(97, 'خليت الملف قابل للمشاركة' if pr.status_code in (200, 201) else f'المشاركة فشلت ({pr.status_code})')
     progress(95, f'اترفع على الدرايف: {d.get("name")}')
     return d.get('webViewLink') or ('https://drive.google.com/file/d/' + d['id'] + '/view')
 
