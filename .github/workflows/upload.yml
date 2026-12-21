@@ -18,6 +18,10 @@ on:
         description: 'public or private'
         required: false
         default: public
+      destination:
+        description: 'youtube or gofile'
+        required: false
+        default: youtube
 jobs:
   upload:
     runs-on: ubuntu-latest
@@ -39,6 +43,7 @@ jobs:
           DESCRIPTION: ${{ inputs.description }}
           TAGS: ${{ inputs.tags }}
           PRIVACY: ${{ inputs.privacy }}
+          DESTINATION: ${{ inputs.destination }}
           TOKEN_JSON: ${{ secrets.TOKEN_JSON }}
           CLIENT_JSON: ${{ secrets.CLIENT_JSON }}
         run: python runner.py
