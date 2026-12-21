@@ -60,8 +60,11 @@ def _nice_name(url):
                 'dailymotion' if 'dailymotion' in host else
                 'vimeo' if 'vimeo' in host else
                 'drive' if 'drive.google' in host else 'video')
-    ids = _re.findall(r'(?:reel|video|shorts|live|v|d)/([A-Za-z0-9_-]{6,})', url)
+    ids = _re.findall(r'(?:reel|video|shorts|live|v|d|youtu\.be)/([A-Za-z0-9_-]{6,})', url)
     vid = ids[-1] if ids else ''
+    if not vid:
+        m = _re.search(r'[?&]v=([A-Za-z0-9_-]{6,})', url)
+        vid = m.group(1) if m else ''
     if not vid:
         ids = _re.findall(r'([0-9]{8,})', url)
         vid = ids[-1] if ids else ''
@@ -136,9 +139,94 @@ def _gofile_direct(url):
     return None
 
 
+_YOUTUBE_HOSTS = ('youtube.com', 'youtu.be', 'youtube-nocookie.com')
+
+
+def is_youtube_url(url):
+    """True only for a real YouTube host (or a subdomain of one).
+
+    Host comparison, not substring search: youtube.com.evil.com and
+    evil.com/?u=youtube.com are not YouTube, while www./m./music. are.
+    """
+    try:
+        u = urllib.parse.urlparse((url or '').strip())
+        host = (u.hostname or '').lower().rstrip('.')
+    except ValueError:
+        return False
+    if u.scheme not in ('http', 'https') or not host:
+        return False
+    return any(host == h or host.endswith('.' + h) for h in _YOUTUBE_HOSTS)
+
+
+def _youtube_via_service(url, dest_dir, progress):
+    """Download a YouTube link through the standalone Railway service.
+
+    YouTube bot-checks GitHub runner addresses, so the runner never
+    downloads YouTube itself and never falls back to doing so: a refusal
+    from the service is the answer, in the service's own sentence. No
+    cookies anywhere in this path.
+    """
+    base = (os.environ.get('TRANSFER_SERVER_URL') or '').strip().rstrip('/')
+    key = (os.environ.get('TRANSFER_SERVICE_KEY') or '').strip()
+    if not base or not key:
+        raise RuntimeError('يوتيوب بيعدي على سيرفر Railway وهو مش مظبوط لسه.')
+    progress(5, 'بينزّل من الرابط…')
+    unreachable = RuntimeError('ما قدرناش نوصل لسيرفر Railway اللي بينزّل يوتيوب.')
+    try:
+        # قراءة طويلة عن قصد: الخدمة بتنزّل الفيديو الأول وبعدين تبعته،
+        # فأول بايت ممكن يتأخر دقايق. المهلة دي بين البايتات مش للكل.
+        r = requests.post(base + '/api/service/youtube',
+                          headers={'X-Service-Key': key},
+                          json={'url': url, 'quality': 1080},
+                          stream=True, timeout=(15, 1200))
+    except requests.RequestException:
+        raise unreachable
+    with r:
+        if r.status_code != 200:
+            sentence = ''
+            try:
+                sentence = str((r.json() or {}).get('error') or '').strip()
+            except Exception:
+                sentence = ''
+            sentence = ' '.join(sentence.split())[:300]
+            # جملة الخدمة زي ما هي مهما كان الـcode، حتى لو مش معروف لينا
+            raise RuntimeError(sentence or
+                               'سيرفر Railway رفض تنزيل يوتيوب من غير سبب مكتوب.')
+        name = urllib.parse.unquote(r.headers.get('X-Filename') or '')
+        ext = os.path.splitext(os.path.basename(name))[1].lower()
+        if ext not in ('.mp4', '.mov', '.m4v', '.webm', '.mkv'):
+            ext = '.mp4'
+        title = urllib.parse.unquote(r.headers.get('X-Video-Title') or '').strip()
+        if title:
+            print('TITLE', ' '.join(title.split())[:200], flush=True)
+        out = os.path.join(dest_dir, 'source' + ext)
+        total = int(r.headers.get('Content-Length') or 0)
+        got = 0
+        try:
+            with open(out, 'wb') as f:
+                for chunk in r.iter_content(1 << 20):
+                    if not chunk:
+                        continue
+                    f.write(chunk)
+                    got += len(chunk)
+                    if total:
+                        progress(10 + 45 * got / total, f'بينزّل: {got/1e6:.0f} ميجا')
+        except requests.RequestException:
+            if os.path.exists(out):
+                os.remove(out)
+            raise unreachable
+    if not got or (total and got != total):
+        if os.path.exists(out):
+            os.remove(out)
+        raise RuntimeError('الملف اللي رجع من سيرفر Railway ناقص.')
+    return out
+
+
 def resolve_and_download(url, dest_dir, progress):
     """Return path of a local media file for this url."""
     url = url.strip()
+    if is_youtube_url(url):
+        return _rename_for_upload(_youtube_via_service(url, dest_dir, progress), url)
     m = re.match(r'https?://(?:www\.)?gofile\.io/d/([A-Za-z0-9]+)', url)
     if m:
         raise RuntimeError(
@@ -188,7 +276,8 @@ def _ytdlp_error(err):
     if _RATE.search(err or ''):
         return RuntimeError('الموقع قال استنى (429)، فوقفنا المحاولات.'), False
     if _BOT.search(err or ''):
-        return RuntimeError('يوتيوب طلب فحص روبوت من عنوان السيرفر ده، ودي مشكلة عنوان مش لينك.'), False
+        # يوتيوب ما بيعديش هنا أصلاً (Railway)، فالجملة عن الموقع عموماً
+        return RuntimeError('الموقع طلب فحص روبوت من عنوان السيرفر ده، ودي مشكلة عنوان مش لينك.'), False
     if _NOVIDEO.search(err or ''):
         return RuntimeError('الموقع مش بيوري الفيديو ده لغير المسجلين، فنزّله على التليفون وارفعه كملف.'), False
     if _TRANSIENT.search(err or ''):
@@ -204,11 +293,9 @@ def _ytdlp(binary, url, dest_dir, progress):
     node = shutil.which('node')
     if node:
         extra = ['--js-runtimes', 'node:' + node]
-    ck = os.environ.get('YT_COOKIES_FILE')
-    if ck and os.path.exists(ck):
-        extra += ['--cookies', ck]
-    # سقف 1080 مع بدائل: ما نطلبش صيغة يوتيوب مش هيديها لعنوان استضافة،
-    # ولو مفيش دمج صوت وصورة بينزل بأحسن ملف جاهز بدل ما يفشل.
+    # مفيش كوكيز حساب في أي مسار: يوتيوب بيعدي على خدمة Railway، والباقي
+    # بينزل زي ما هو متاح لغير المسجلين.
+    # سقف 1080 مع بدائل: لو مفيش دمج صوت وصورة بينزل بأحسن ملف جاهز بدل ما يفشل.
     fmt = 'bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b'
     cmd = [binary, '--no-config', '--no-plugin-dirs', '-f', fmt,
            '--merge-output-format', 'mp4', '-o', out, '--no-playlist',
