@@ -2,6 +2,7 @@ package com.ytuploader;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.DownloadManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -38,8 +39,8 @@ public class MainActivity extends Activity {
     private static final String OWNER = "belalgh-eg";
     private static final String REPO = "yt-uploader";
     private static final String WORKFLOW = "upload.yml";
-    private static final int VERSION_CODE = 7;
-    private static final String VERSION_NAME = "1.6";
+    private static final int VERSION_CODE = 8;
+    private static final String VERSION_NAME = "1.7";
 
     private EditText linkBox;
     private CheckBox privateBox;
@@ -50,6 +51,8 @@ public class MainActivity extends Activity {
     private Button stopButton;
     private volatile boolean cancelled = false;
     private volatile long currentRunId = 0;
+    private String lastDirect = null;
+    private Button downloadButton;
     private static final int PICK_FILE = 4711;
 
     @Override
@@ -97,6 +100,14 @@ public class MainActivity extends Activity {
         gofileButton = new Button(this);
         gofileButton.setText("ارفع اللينك على gofile");
         root.addView(gofileButton);
+
+        downloadButton = new Button(this);
+        downloadButton.setText("نزّل الملف على التليفون");
+        downloadButton.setVisibility(View.GONE);
+        root.addView(downloadButton);
+        downloadButton.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { downloadFile(); }
+        });
 
         stopButton = new Button(this);
         stopButton.setText("إيقاف العملية");
@@ -217,9 +228,13 @@ public class MainActivity extends Activity {
                         }
                         String marker = toGofile ? "GOFILE https://" : "WATCH https://";
                         String link = linkFromLogs(runId, marker);
+                        lastDirect = toGofile ? linkFromLogs(runId, "GOFILE_DIRECT https://") : null;
                         if (link != null) {
                             say("تم الرفع ✅\n" + link + "\n\n(اتنسخ على الكليب بورد)");
                             copyToClipboard(link);
+                            runOnUiThread(new Runnable() {
+                                public void run() { downloadButton.setVisibility(lastDirect != null ? View.VISIBLE : View.GONE); }
+                            });
                         } else {
                             say("التشغيل نجح بس ملقيتش سطر النتيجة في اللوج.\nhttps://github.com/" + OWNER + "/" + REPO + "/actions/runs/" + runId);
                         }
@@ -510,5 +525,21 @@ public class MainActivity extends Activity {
                 });
             }
         }).start();
+    }
+
+    private void downloadFile() {
+        if (lastDirect == null) { say("مفيش ملف للتنزيل."); return; }
+        try {
+            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(lastDirect));
+            req.setTitle("YT Uploader — ملف");
+            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            req.setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS,
+                    "yt-uploader-" + System.currentTimeMillis() + ".mp4");
+            dm.enqueue(req);
+            say("بينزّل في مجلد Downloads… (هيظهر إشعار بالتقدم)");
+        } catch (Exception e) {
+            say("فشل التنزيل: " + e.getMessage());
+        }
     }
 }
