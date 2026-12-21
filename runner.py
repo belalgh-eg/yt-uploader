@@ -5,7 +5,7 @@ Env: VIDEO_URL (required), TITLE, DESCRIPTION, TAGS, PRIVACY (public|private),
      TOKEN_JSON, CLIENT_JSON (repo secrets), YTDLP (optional path).
 Writes the watch URL to $GITHUB_STEP_SUMMARY and prints it.
 """
-import os, sys, tempfile, shutil
+import json, os, sys, tempfile, shutil, time
 import requests
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -30,6 +30,11 @@ def main():
     try:
         path = server.resolve_and_download(url, tmp, progress)
         progress(55, f'نزل الملف: {os.path.getsize(path)/1e6:.1f} ميجا')
+        if destination == 'drive':
+            link = drive_upload(path, progress)
+            print('DRIVE', link)
+            _summary(f'- file: {os.path.basename(path)}\n- drive: {link}\n')
+            return 0
         if destination == 'gofile':
             link = gofile_upload(path, progress)
             print('GOFILE', link)
@@ -49,6 +54,56 @@ def _summary(text):
     if summ:
         with open(summ, 'a') as f:
             f.write('### Uploaded\n\n' + text)
+
+
+def drive_upload(path, progress):
+    """Upload one file to the 'YT Uploader' folder in the user's Drive. Returns the file link."""
+    raw = os.environ.get('GDRIVE_TOKEN_JSON') or ''
+    if not raw:
+        raise RuntimeError('مفيش توكن درايف (GDRIVE_TOKEN_JSON).')
+    tok = json.loads(raw)
+    client = os.environ.get('CLIENT_JSON') or ''
+    cl = json.loads(client)
+    cl = cl.get('installed') or cl.get('web') or cl
+    if tok.get('expires_at', 0) < time.time():
+        r = requests.post('https://oauth2.googleapis.com/token', data={
+            'client_id': cl['client_id'], 'client_secret': cl['client_secret'],
+            'grant_type': 'refresh_token', 'refresh_token': tok['refresh_token']}, timeout=60)
+        r.raise_for_status()
+        tok['access_token'] = r.json()['access_token']
+    auth = {'Authorization': 'Bearer ' + tok['access_token']}
+    progress(60, 'بدوّر على مجلد YT Uploader في الدرايف…')
+    q = "name='YT Uploader' and mimeType='application/vnd.google-apps.folder' and trashed=false"
+    r = requests.get('https://www.googleapis.com/drive/v3/files',
+                     params={'q': q, 'fields': 'files(id,name)'}, headers=auth, timeout=60)
+    r.raise_for_status()
+    files = r.json().get('files') or []
+    if files:
+        folder = files[0]['id']
+    else:
+        r = requests.post('https://www.googleapis.com/drive/v3/files', headers=auth, timeout=60,
+                          json={'name': 'YT Uploader', 'mimeType': 'application/vnd.google-apps.folder'})
+        r.raise_for_status()
+        folder = r.json()['id']
+        progress(63, 'عملت مجلد YT Uploader في الدرايف')
+    progress(70, 'بيرفع على Google Drive…')
+    name = os.path.basename(path)
+    with open(path, 'rb') as fh:
+        r = requests.post(
+            'https://www.googleapis.com/upload/drive/v3/files',
+            params={'uploadType': 'multipart', 'fields': 'id,name,webViewLink'},
+            headers=auth,
+            files={
+                'metadata': (None, json.dumps({'name': name, 'parents': [folder]}), 'application/json'),
+                'file': (name, fh, 'video/mp4'),
+            },
+            timeout=3600,
+        )
+    if r.status_code not in (200, 201):
+        raise RuntimeError(f'درايف رفض الرفع ({r.status_code}): {r.text[:300]}')
+    d = r.json()
+    progress(95, f'اترفع على الدرايف: {d.get("name")}')
+    return d.get('webViewLink') or ('https://drive.google.com/file/d/' + d['id'] + '/view')
 
 
 def gofile_upload(path, progress):
