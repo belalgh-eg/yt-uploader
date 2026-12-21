@@ -108,6 +108,9 @@ def _ytdlp(binary, url, dest_dir, progress):
     node = shutil.which('node')
     if node:
         extra = ['--js-runtimes', 'node']
+    ck = os.environ.get('YT_COOKIES_FILE')
+    if ck and os.path.exists(ck):
+        extra += ['--cookies', ck]
     p = subprocess.run([binary, '-f', 'bv*+ba/b', '--merge-output-format', 'mp4',
                         '-o', out, '--no-playlist'] + extra + [url],
                        capture_output=True, text=True, timeout=3600)
