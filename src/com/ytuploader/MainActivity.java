@@ -42,8 +42,8 @@ public class MainActivity extends Activity {
     private static final String OWNER = "belalgh-eg";
     private static final String REPO = "yt-uploader";
     private static final String WORKFLOW = "upload.yml";
-    private static final int VERSION_CODE = 3;
-    private static final String VERSION_NAME = "1.2";
+    private static final int VERSION_CODE = 4;
+    private static final String VERSION_NAME = "1.3";
     private static final String VERSION_URL = "https://raw.githubusercontent.com/belalgh-eg/yt-uploader/main/version.json";
     private long downloadId = -1;
 
@@ -106,6 +106,23 @@ public class MainActivity extends Activity {
         updateButton.setText("تحقق من تحديث (الإصدار " + VERSION_NAME + ")");
         root.addView(updateButton);
 
+        Button changeToken = new Button(this);
+        changeToken.setText("تغيير توكن GitHub");
+        root.addView(changeToken);
+        changeToken.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { changeTokenDialog(); }
+        });
+
+        Button resetGofile = new Button(this);
+        resetGofile.setText("إعادة تعيين حساب gofile");
+        root.addView(resetGofile);
+        resetGofile.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) {
+                prefs.edit().remove("gofile_token").apply();
+                say("حساب gofile اتمسح — هيتعمل حساب جديد أول رفعة.");
+            }
+        });
+
         status = new TextView(this);
         status.setText("");
         status.setTextSize(14);
@@ -128,6 +145,7 @@ public class MainActivity extends Activity {
             public void onClick(View v) { checkUpdate(true); }
         });
 
+        if (!token().isEmpty()) say("التوكن محفوظ على التليفون ✅ — مش هيتطلب تاني.");
         registerDownloadReceiver();
         checkUpdate(false);
 
@@ -521,5 +539,19 @@ public class MainActivity extends Activity {
         IntentFilter f = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(r, f, Context.RECEIVER_EXPORTED);
         else registerReceiver(r, f);
+    }
+
+    private void changeTokenDialog() {
+        new AlertDialog.Builder(this)
+            .setTitle("توكن GitHub")
+            .setMessage("التوكن محفوظ على تليفونك. تحب تمسحه وتسجّل واحد جديد؟")
+            .setPositiveButton("امسح وسجّل جديد", new android.content.DialogInterface.OnClickListener() {
+                public void onClick(android.content.DialogInterface d, int w) {
+                    prefs.edit().remove("token").apply();
+                    askToken();
+                }
+            })
+            .setNegativeButton("إلغاء", null)
+            .show();
     }
 }
