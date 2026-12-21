@@ -3,11 +3,11 @@
   "package": "com.ytuploader",
   "repo": "https://github.com/belalgh-eg/yt-uploader",
   "current": {
-    "versionCode": 11,
-    "versionName": "1.10",
+    "versionCode": 12,
+    "versionName": "1.11",
     "releaseDate": "2026-12-21",
-    "releaseUrl": "https://github.com/belalgh-eg/yt-uploader/releases/tag/v1.10",
-    "apk": "https://github.com/belalgh-eg/yt-uploader/releases/download/v1.10/yt-uploader.apk"
+    "releaseUrl": "https://github.com/belalgh-eg/yt-uploader/releases/tag/v1.11",
+    "apk": "https://github.com/belalgh-eg/yt-uploader/releases/download/v1.11/yt-uploader.apk"
   },
   "patches": [
     {
@@ -126,6 +126,17 @@
       "changes": [
         "زرار «نزّل من يوتيوب» بنفس شكل الشاشة الحالي (زراير منفصلة، من غير قايمة وجهة)",
         "بيحاول ينزّل من يوتيوب على السيرفر ويرفع على gofile، ولو يوتيوب رفض بيوضح السبب على الشاشة"
+      ]
+    },
+    {
+      "versionCode": 12,
+      "versionName": "1.11",
+      "releaseDate": "2026-12-21",
+      "title": "تعرّف تلقائي على نوع اللينك",
+      "changes": [
+        "التطبيق بيتعرّف لوحده على نوع اللينك (يوتيوب/فيسبوك/تيك توك/ديلي موشن/انستجرام/فيميو/درايف/mp4) وبيعرض النوع تحت خانة اللينك",
+        "لينك يوتيوب بيوضح على الشاشة إن السيرفر بيرفضه حالياً (محتاج كوكيز) قبل ما يحاول",
+        "اتشال زرار «نزّل من يوتيوب» — الزراير زي ما هي"
       ]
     }
   ]
