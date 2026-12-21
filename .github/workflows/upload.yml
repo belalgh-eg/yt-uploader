@@ -1,0 +1,44 @@
+name: Upload video
+on:
+  workflow_dispatch:
+    inputs:
+      video_url:
+        description: 'Video link (Facebook reel / share link)'
+        required: true
+      title:
+        description: 'YouTube title (leave empty to use the source title)'
+        required: false
+      description:
+        description: 'YouTube description'
+        required: false
+      tags:
+        description: 'Comma separated tags'
+        required: false
+      privacy:
+        description: 'public or private'
+        required: false
+        default: public
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          pip install -q -r requirements.txt
+      - name: Download and upload
+        env:
+          VIDEO_URL: ${{ inputs.video_url }}
+          TITLE: ${{ inputs.title }}
+          DESCRIPTION: ${{ inputs.description }}
+          TAGS: ${{ inputs.tags }}
+          PRIVACY: ${{ inputs.privacy }}
+          TOKEN_JSON: ${{ secrets.TOKEN_JSON }}
+          CLIENT_JSON: ${{ secrets.CLIENT_JSON }}
+        run: python runner.py
