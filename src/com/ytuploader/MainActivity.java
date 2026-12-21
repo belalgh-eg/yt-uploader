@@ -47,7 +47,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 /**
- * YT Uploader 1.14 — واجهة «لوحة فوق خلفية» (فريم 4).
+ * YT Uploader 1.15 — واجهة «لوحة فوق خلفية» (فريم 4).
  *
  * الشاشة الرئيسية: لينك + وجهة واحدة مختارة + زرار كبير بينفّذ الوجهة دي.
  * الإعدادات شاشة لوحدها من الترس، وزرار الرجوع بيرجّع للرئيسية.
@@ -61,8 +61,8 @@ public class MainActivity extends Activity {
     private static final String OWNER = "belalgh-eg";
     private static final String REPO = "yt-uploader";
     private static final String WORKFLOW = "upload.yml";
-    private static final int VERSION_CODE = 15;
-    private static final String VERSION_NAME = "1.14";
+    private static final int VERSION_CODE = 16;
+    private static final String VERSION_NAME = "1.15";
     private static final int PICK_FILE = 4711;
 
     // ألوان الفريم
@@ -887,7 +887,7 @@ public class MainActivity extends Activity {
                     return;
                 }
                 long runId = 0;
-                for (int i = 0; i < 90; i++) {
+                for (int i = 0; i < 400; i++) {
                     Thread.sleep(6000);
                     if (cancelled) { say("اتوقف."); return; }
                     JSONObject run = latestRun(t0);
@@ -903,17 +903,18 @@ public class MainActivity extends Activity {
                     String runUrl = "https://github.com/" + OWNER + "/" + REPO
                             + "/actions/runs/" + runId;
                     if (!"success".equals(cc)) {
-                        String reason = null;
-                        try { reason = reasonFromLogs(runId); } catch (Exception ignored) { }
+                        String reason = reasonFromLogs(runId);
                         say(reason != null ? reason : "التشغيل فشل ومفيش سبب مكتوب في اللوج.");
                         showResult(runUrl, null);
                         return;
                     }
                     String marker = "gofile".equals(destination) ? "GOFILE https://"
                             : "drive".equals(destination) ? "DRIVE https://" : "WATCH https://";
-                    String link = linkFromLogs(runId, marker);
-                    String direct = "gofile".equals(destination)
-                            ? linkFromLogs(runId, "GOFILE_DIRECT https://") : null;
+                    // تنزيل لوج واحد للينك والمباشر، مش اتنين
+                    String logs = logsWith(runId, marker);
+                    String link = logs == null ? null : LogText.link(logs, marker);
+                    String direct = logs == null || !"gofile".equals(destination)
+                            ? null : LogText.link(logs, "GOFILE_DIRECT https://");
                     if (link != null) {
                         say("تم الرفع ✅\n(اتنسخ على الكليب بورد)");
                         final String l = link;
@@ -999,73 +1000,89 @@ public class MainActivity extends Activity {
         } catch (Exception e) { return 0; }
     }
 
-    private String linkFromLogs(long runId, String marker) throws Exception {
-        HttpURLConnection c = open("https://api.github.com/repos/" + OWNER + "/" + REPO
-                + "/actions/runs/" + runId + "/logs", "GET");
-        if (c.getResponseCode() != 200) return null;
-        ZipInputStream z = new ZipInputStream(c.getInputStream());
-        String found = null;
-        ZipEntry e;
-        byte[] buf = new byte[8192];
-        while ((e = z.getNextEntry()) != null) {
-            if (e.isDirectory()) continue;
-            ByteArrayOutputStream bo = new ByteArrayOutputStream();
-            int n;
-            while ((n = z.read(buf)) > 0) bo.write(buf, 0, n);
-            String text = new String(bo.toByteArray(), StandardCharsets.UTF_8);
-            int i = text.indexOf(marker);
-            if (i >= 0) {
-                int end = text.indexOf('\n', i);
-                String line = end > 0 ? text.substring(i, end) : text.substring(i);
-                found = line.substring(line.indexOf("https://")).trim();
-                break;
+    /**
+     * لوج التشغيل، محاولة واحدة. null يعني لسه مش جاهز أو الطلب فشل.
+     *
+     * دي كانت المشكلة: التطبيق كان بيطلب اللوج مرة واحدة في نفس اللحظة اللي
+     * فيها التشغيل بيبان completed، وGitHub ما بيكونش جهّز أرشيف اللوج لسه
+     * فبيرجع 404. وكمان الرد أصلاً تحويلة 302 على لينك موقّع، والاعتماد على
+     * إن HttpURLConnection يتبعها لوحده مع هيدر التوكن مش مضمون، فبقينا
+     * نتبعها بإيدنا من غير ما نبعت التوكن لعنوان تاني.
+     */
+    private String fetchLogs(long runId) {
+        HttpURLConnection c = null;
+        try {
+            c = open("https://api.github.com/repos/" + OWNER + "/" + REPO
+                    + "/actions/runs/" + runId + "/logs", "GET");
+            c.setInstanceFollowRedirects(false);
+            int code = c.getResponseCode();
+            if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                String loc = c.getHeaderField("Location");
+                c.disconnect();
+                if (loc == null || !loc.startsWith("https://")) return null;
+                c = (HttpURLConnection) new URL(loc).openConnection();
+                c.setRequestMethod("GET");
+                c.setConnectTimeout(20000);
+                c.setReadTimeout(60000);
+                code = c.getResponseCode();
             }
+            if (code != 200) return null;
+            ZipInputStream z = new ZipInputStream(c.getInputStream());
+            StringBuilder all = new StringBuilder();
+            ZipEntry e;
+            byte[] buf = new byte[8192];
+            while ((e = z.getNextEntry()) != null) {
+                if (e.isDirectory()) continue;
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                int n;
+                while ((n = z.read(buf)) > 0) bo.write(buf, 0, n);
+                all.append(new String(bo.toByteArray(), StandardCharsets.UTF_8));
+                all.append('\n');
+            }
+            z.close();
+            return all.length() == 0 ? null : all.toString();
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (c != null) c.disconnect();
         }
-        z.close();
-        c.disconnect();
-        return found;
     }
 
-    /** سبب الفشل من اللوج: سطر REASON لو الـrunner الجديد كتبه، ولو الريبو لسه
-     *  بالكود القديم بنتعرف على أخطاء الأداة المعروفة نفسها. */
-    private String reasonFromLogs(long runId) throws Exception {
-        HttpURLConnection c = open("https://api.github.com/repos/" + OWNER + "/" + REPO
-                + "/actions/runs/" + runId + "/logs", "GET");
-        if (c.getResponseCode() != 200) return null;
-        ZipInputStream z = new ZipInputStream(c.getInputStream());
-        String all = "";
-        ZipEntry e;
-        byte[] buf = new byte[8192];
-        while ((e = z.getNextEntry()) != null) {
-            if (e.isDirectory()) continue;
-            ByteArrayOutputStream bo = new ByteArrayOutputStream();
-            int n;
-            while ((n = z.read(buf)) > 0) bo.write(buf, 0, n);
-            all += new String(bo.toByteArray(), StandardCharsets.UTF_8);
+    /** بيستنى اللوج يجهز بدل ما يحكم من أول محاولة: لحد حوالي دقيقة،
+     *  وبيرجع آخر نسخة وصلت حتى لو العلامة مش فيها. */
+    private String logsWith(long runId, String marker) {
+        String last = null;
+        for (int i = 0; i < 11; i++) {
+            if (cancelled) return last;
+            String t = fetchLogs(runId);
+            if (t != null) {
+                last = t;
+                if (marker == null || t.contains(marker)) return t;
+                // اللوج وصل كامل بس من غير العلامة: محاولتين كمان بس،
+                // لأن الأرشيف ممكن يكون اتقفل قبل آخر خطوة ما تتكتب
+                if (i >= 4) return t;
+            }
+            try { Thread.sleep(6000); } catch (InterruptedException e) { return last; }
         }
-        z.close();
-        c.disconnect();
-        int i = all.lastIndexOf("REASON ");
-        if (i >= 0) {
-            int end = all.indexOf('\n', i);
-            String r = (end > 0 ? all.substring(i + 7, end) : all.substring(i + 7)).trim();
-            if (!r.isEmpty()) return r;
+        return last;
+    }
+
+    /** سبب الفشل من اللوج. null بس لما اللوج نفسه ما وصلش أو مفيهوش سبب،
+     *  وساعتها الشاشة بتوري لينك التشغيل على أي حال. */
+    private String reasonFromLogs(long runId) {
+        String last = null;
+        for (int i = 0; i < 11; i++) {
+            if (cancelled) break;
+            String t = fetchLogs(runId);
+            if (t != null) {
+                last = t;
+                String r = LogText.reason(t);
+                if (r != null) return r;
+                if (i >= 4) break;
+            }
+            try { Thread.sleep(6000); } catch (InterruptedException e) { break; }
         }
-        String low = all.toLowerCase(java.util.Locale.US);
-        if (low.contains("no video found") || low.contains("without being logged")
-                || low.contains("login required") || low.contains("empty media response"))
-            return "الموقع مش بيوري الفيديو ده لغير المسجلين، فنزّله على التليفون وارفعه كملف.";
-        if (low.contains("http error 429") || low.contains("too many requests"))
-            return "الموقع قال استنى (429)، فوقفنا المحاولات.";
-        if (low.contains("not a bot") || low.contains("sign in to confirm"))
-            return "يوتيوب طلب فحص روبوت من عنوان السيرفر ده، ودي مشكلة عنوان مش لينك.";
-        if (low.contains("timed out") || low.contains("timeout"))
-            return "الموقع ما ردّش على السيرفر في الوقت المعقول، جرّب تاني بعد شوية.";
-        if (low.contains("gdrive_token_json"))
-            return "مفيش توكن درايف في أسرار الريبو.";
-        if (low.contains("403") || low.contains("forbidden") || low.contains("unavailable"))
-            return "الموقع رفض اللينك أو الفيديو مش متاح.";
-        return null;
+        return last == null ? null : LogText.reason(last);
     }
 
     private static String readAll(InputStream in) throws Exception {
@@ -1281,7 +1298,8 @@ public class MainActivity extends Activity {
 
     private String platformOf(String url) {
         String u = url == null ? "" : url.toLowerCase();
-        if (u.contains("youtu.be") || u.contains("youtube.com")) return "youtube";
+        if (u.contains("youtu.be") || u.contains("youtube.com")
+                || u.contains("youtube-nocookie.com")) return "youtube";
         if (u.contains("facebook.com") || u.contains("fb.watch")) return "facebook";
         if (u.contains("tiktok.com")) return "tiktok";
         if (u.contains("dailymotion.com") || u.contains("dai.ly")) return "dailymotion";
@@ -1296,7 +1314,7 @@ public class MainActivity extends Activity {
         if (typeLabel == null) return;
         String p = platformOf(linkBox.getText().toString().trim());
         String name;
-        if (p.equals("youtube")) name = "يوتيوب — السيرفر بيرفضه حالياً (محتاج كوكيز الحساب)";
+        if (p.equals("youtube")) name = "يوتيوب — مدعوم";
         else if (p.equals("facebook")) name = "فيسبوك — مدعوم";
         else if (p.equals("tiktok")) name = "تيك توك — مدعوم";
         else if (p.equals("dailymotion")) name = "ديلي موشن — مدعوم";
@@ -1306,6 +1324,6 @@ public class MainActivity extends Activity {
         else if (p.equals("mp4")) name = "ملف مباشر (mp4) — مدعوم";
         else name = "—";
         typeLabel.setText(name);
-        typeLabel.setTextColor(p.equals("youtube") ? RED : MUTED);
+        typeLabel.setTextColor(MUTED);
     }
 }
