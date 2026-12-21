@@ -27,6 +27,7 @@ def main():
     tmp = tempfile.mkdtemp(prefix='job-')
     try:
         path = server.resolve_and_download(url, tmp, progress)
+        progress(55, f'نزل الملف: {os.path.getsize(path)/1e6:.1f} ميجا')
         watch = server.youtube_upload(path, title, desc, tags, publish, progress)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
