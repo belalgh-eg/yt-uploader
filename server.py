@@ -49,6 +49,40 @@ def _retry_after_seconds(headers):
         return None
 
 
+def _nice_name(url):
+    """Readable file name for the uploaded file: platform + id, or a timestamp."""
+    import datetime, re as _re
+    host = (url.split('/')[2] if '://' in url else '').lower()
+    platform = ('facebook' if 'facebook' in host or 'fb.watch' in host else
+                'tiktok' if 'tiktok' in host else
+                'youtube' if 'youtu' in host else
+                'instagram' if 'instagram' in host else
+                'dailymotion' if 'dailymotion' in host else
+                'vimeo' if 'vimeo' in host else
+                'drive' if 'drive.google' in host else 'video')
+    ids = _re.findall(r'(?:reel|video|shorts|live|v|d)/([A-Za-z0-9_-]{6,})', url)
+    vid = ids[-1] if ids else ''
+    if not vid:
+        ids = _re.findall(r'([0-9]{8,})', url)
+        vid = ids[-1] if ids else ''
+    stamp = datetime.datetime.now().strftime('%Y%m%d-%H%M')
+    return f"{platform}-{vid}" if vid else f"{platform}-{stamp}"
+
+
+def _rename_for_upload(path, url):
+    base = _nice_name(url)
+    ext = os.path.splitext(path)[1] or '.mp4'
+    new = os.path.join(os.path.dirname(path), base + ext)
+    try:
+        if os.path.abspath(new) != os.path.abspath(path):
+            if os.path.exists(new):
+                os.remove(new)
+            os.replace(path, new)
+        return new
+    except Exception:
+        return path
+
+
 def _rate_limited(url, headers):
     wait = _retry_after_seconds(headers)
     where = url.split('/')[2] if '://' in url else url
@@ -115,8 +149,8 @@ def resolve_and_download(url, dest_dir, progress):
         return _drive_download(m.group(1), dest_dir, progress)
     ytdlp = os.environ.get('YTDLP') or shutil.which('yt-dlp')
     if ytdlp and not re.search(r'\.(mp4|mov|m4v|webm|mkv)(\?|$)', url, re.I):
-        return _ytdlp(ytdlp, url, dest_dir, progress)
-    return _http_download(url, dest_dir, progress)
+        return _rename_for_upload(_ytdlp(ytdlp, url, dest_dir, progress), url)
+    return _rename_for_upload(_http_download(url, dest_dir, progress), url)
 
 
 def _drive_download(fid, dest_dir, progress):
