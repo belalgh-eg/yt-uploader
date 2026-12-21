@@ -3,11 +3,11 @@
   "package": "com.ytuploader",
   "repo": "https://github.com/belalgh-eg/yt-uploader",
   "current": {
-    "versionCode": 10,
-    "versionName": "1.9",
+    "versionCode": 11,
+    "versionName": "1.10",
     "releaseDate": "2026-12-21",
-    "releaseUrl": "https://github.com/belalgh-eg/yt-uploader/releases/tag/v1.9",
-    "apk": "https://github.com/belalgh-eg/yt-uploader/releases/download/v1.9/yt-uploader.apk"
+    "releaseUrl": "https://github.com/belalgh-eg/yt-uploader/releases/tag/v1.10",
+    "apk": "https://github.com/belalgh-eg/yt-uploader/releases/download/v1.10/yt-uploader.apk"
   },
   "patches": [
     {
@@ -116,6 +116,16 @@
         "checkbox «خلي الملف قابل للمشاركة» جانب مسار الدرايف",
         "لو متعَلّمش، ملف الدرايف يفضل على حساباته بس",
         "الخيار بيتبعت للـworkflow كـinput اسمه share"
+      ]
+    },
+    {
+      "versionCode": 11,
+      "versionName": "1.10",
+      "releaseDate": "2026-12-21",
+      "title": "خيار نزّل من يوتيوب",
+      "changes": [
+        "زرار «نزّل من يوتيوب» بنفس شكل الشاشة الحالي (زراير منفصلة، من غير قايمة وجهة)",
+        "بيحاول ينزّل من يوتيوب على السيرفر ويرفع على gofile، ولو يوتيوب رفض بيوضح السبب على الشاشة"
       ]
     }
   ]
