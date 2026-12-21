@@ -2,7 +2,14 @@ package com.instinct.uploader;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.net.Uri;
+import android.provider.OpenableColumns;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.text.InputType;
@@ -37,6 +44,8 @@ public class MainActivity extends Activity {
     private Button runButton;
     private TextView status;
     private SharedPreferences prefs;
+    private Button gofileButton;
+    private static final int PICK_FILE = 4711;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -77,8 +86,12 @@ public class MainActivity extends Activity {
         root.addView(privateBox);
 
         runButton = new Button(this);
-        runButton.setText("Run");
+        runButton.setText("ارفع على يوتيوب");
         root.addView(runButton);
+
+        gofileButton = new Button(this);
+        gofileButton.setText("ارفع ملف من التليفون على gofile");
+        root.addView(gofileButton);
 
         status = new TextView(this);
         status.setText("");
@@ -94,6 +107,9 @@ public class MainActivity extends Activity {
 
         runButton.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { start(); }
+        });
+        gofileButton.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { pickFile(); }
         });
 
         if (token().isEmpty()) askToken();
@@ -265,5 +281,145 @@ public class MainActivity extends Activity {
         int n;
         while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
         return new String(bo.toByteArray(), StandardCharsets.UTF_8);
+    }
+
+    // ---------- gofile ----------
+    private void pickFile() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"video/*", "application/octet-stream"});
+        try {
+            startActivityForResult(i, PICK_FILE);
+        } catch (Exception e) {
+            say("مش لاقي تطبيق ملفات على الجهاز: " + e.getMessage());
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != PICK_FILE || res != RESULT_OK || data == null || data.getData() == null) return;
+        final Uri uri = data.getData();
+        final String name = displayName(uri);
+        final long size = displaySize(uri);
+        gofileButton.setEnabled(false);
+        say("بيرفع " + name + " على gofile…");
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    String link = gofileUpload(uri, name, size);
+                    say("تم الرفع على gofile ✅\n" + link + "\n\n(اتنسخ على الكليب بورد)");
+                    runOnUiThread(new Runnable() {
+                        public void run() { copyToClipboard(link); }
+                    });
+                } catch (Exception e) {
+                    say("فشل الرفع على gofile: " + e.getMessage());
+                } finally {
+                    runOnUiThread(new Runnable() {
+                        public void run() { gofileButton.setEnabled(true); }
+                    });
+                }
+            }
+        }).start();
+    }
+
+    private String displayName(Uri uri) {
+        try (Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (i >= 0) return c.getString(i);
+            }
+        } catch (Exception ignored) { }
+        return "file";
+    }
+
+    private long displaySize(Uri uri) {
+        try (Cursor c = getContentResolver().query(uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int i = c.getColumnIndex(OpenableColumns.SIZE);
+                if (i >= 0 && !c.isNull(i)) return c.getLong(i);
+            }
+        } catch (Exception ignored) { }
+        return -1;
+    }
+
+    private void copyToClipboard(String text) {
+        ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("gofile", text));
+    }
+
+    private String gofileToken() throws Exception {
+        String t = prefs.getString("gofile_token", "");
+        if (!t.isEmpty()) return t;
+        HttpURLConnection c = (HttpURLConnection) new URL("https://api.gofile.io/accounts").openConnection();
+        c.setRequestMethod("POST");
+        c.setConnectTimeout(20000);
+        c.setReadTimeout(40000);
+        if (c.getResponseCode() != 200) throw new Exception("مش قادر أعمل حساب gofile مؤقت (HTTP " + c.getResponseCode() + ")");
+        JSONObject o = new JSONObject(readAll(c.getInputStream()));
+        c.disconnect();
+        t = o.getJSONObject("data").getString("token");
+        prefs.edit().putString("gofile_token", t).apply();
+        return t;
+    }
+
+    private String gofileServer() throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL("https://api.gofile.io/servers").openConnection();
+        c.setConnectTimeout(20000);
+        c.setReadTimeout(40000);
+        if (c.getResponseCode() != 200) throw new Exception("مش قادر أجيب سيرفر gofile");
+        JSONObject o = new JSONObject(readAll(c.getInputStream()));
+        c.disconnect();
+        return o.getJSONObject("data").getJSONArray("servers").getJSONObject(0).getString("name");
+    }
+
+    private String gofileUpload(Uri uri, String name, long size) throws Exception {
+        String token = gofileToken();
+        String server = gofileServer();
+        String boundary = "----instinct" + System.currentTimeMillis();
+        String head = "--" + boundary + "\r\n"
+                + "Content-Disposition: form-data; name=\"file\"; filename=\"" + name.replace("\"", "") + "\"\r\n"
+                + "Content-Type: application/octet-stream\r\n\r\n";
+        String tail = "\r\n--" + boundary + "--\r\n";
+        byte[] headB = head.getBytes(StandardCharsets.UTF_8);
+        byte[] tailB = tail.getBytes(StandardCharsets.UTF_8);
+
+        HttpURLConnection c = (HttpURLConnection) new URL("https://" + server + ".gofile.io/contents/uploadfile").openConnection();
+        c.setRequestMethod("POST");
+        c.setDoOutput(true);
+        c.setConnectTimeout(20000);
+        c.setReadTimeout(600000);
+        c.setRequestProperty("Authorization", "Bearer " + token);
+        c.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+        if (size > 0) c.setFixedLengthStreamingMode(headB.length + size + tailB.length);
+        else c.setChunkedStreamingMode(65536);
+
+        OutputStream os = c.getOutputStream();
+        os.write(headB);
+        InputStream in = getContentResolver().openInputStream(uri);
+        byte[] buf = new byte[65536];
+        long sent = 0;
+        int n;
+        int lastPct = -1;
+        while ((n = in.read(buf)) > 0) {
+            os.write(buf, 0, n);
+            sent += n;
+            if (size > 0) {
+                int pct = (int) (100 * sent / size);
+                if (pct / 10 != lastPct / 10) { lastPct = pct; say("بيرفع على gofile… " + pct + "%"); }
+            }
+        }
+        in.close();
+        os.write(tailB);
+        os.flush();
+        os.close();
+        int code = c.getResponseCode();
+        String body = code >= 400 ? readAll(c.getErrorStream()) : readAll(c.getInputStream());
+        c.disconnect();
+        if (code != 200) throw new Exception("gofile رد " + code + ": " + body.substring(0, Math.min(200, body.length())));
+        JSONObject o = new JSONObject(body);
+        if (!"ok".equals(o.optString("status"))) throw new Exception("gofile رد: " + body.substring(0, Math.min(200, body.length())));
+        return o.getJSONObject("data").getString("downloadPage");
     }
 }
