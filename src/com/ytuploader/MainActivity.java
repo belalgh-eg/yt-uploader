@@ -38,8 +38,8 @@ public class MainActivity extends Activity {
     private static final String OWNER = "belalgh-eg";
     private static final String REPO = "yt-uploader";
     private static final String WORKFLOW = "upload.yml";
-    private static final int VERSION_CODE = 5;
-    private static final String VERSION_NAME = "1.4";
+    private static final int VERSION_CODE = 7;
+    private static final String VERSION_NAME = "1.6";
 
     private EditText linkBox;
     private CheckBox privateBox;
@@ -47,6 +47,9 @@ public class MainActivity extends Activity {
     private TextView status;
     private SharedPreferences prefs;
     private Button gofileButton;
+    private Button stopButton;
+    private volatile boolean cancelled = false;
+    private volatile long currentRunId = 0;
     private static final int PICK_FILE = 4711;
 
     @Override
@@ -92,8 +95,22 @@ public class MainActivity extends Activity {
         root.addView(runButton);
 
         gofileButton = new Button(this);
-        gofileButton.setText("ارفع ملف من التليفون على gofile");
+        gofileButton.setText("ارفع اللينك على gofile");
         root.addView(gofileButton);
+
+        stopButton = new Button(this);
+        stopButton.setText("إيقاف العملية");
+        root.addView(stopButton);
+        stopButton.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { stopJob(); }
+        });
+
+        Button localGofile = new Button(this);
+        localGofile.setText("ارفع ملف من التليفون على gofile");
+        root.addView(localGofile);
+        localGofile.setOnClickListener(new View.OnClickListener() {
+            public void onClick(View v) { pickFile(); }
+        });
 
 
         Button changeToken = new Button(this);
@@ -126,10 +143,10 @@ public class MainActivity extends Activity {
         setContentView(scroll);
 
         runButton.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { start(); }
+            public void onClick(View v) { startJob(false); }
         });
         gofileButton.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { pickFile(); }
+            public void onClick(View v) { startJob(true); }
         });
 
         say("الإصدار " + VERSION_NAME + (token().isEmpty() ? "" : " — التوكن محفوظ على التليفون ✅"));
@@ -163,18 +180,21 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void start() {
+    private void startJob(final boolean toGofile) {
         final String url = linkBox.getText().toString().trim();
         if (url.isEmpty()) { say("الصق لينك الأول."); return; }
         if (token().isEmpty()) { askToken(); return; }
         final boolean priv = privateBox.isChecked();
+        cancelled = false;
+        currentRunId = 0;
         runButton.setEnabled(false);
-        say("ببدأ التشغيل على GitHub…");
+        gofileButton.setEnabled(false);
+        say(toGofile ? "ببدأ التنزيل والرفع على gofile من GitHub…" : "ببدأ التشغيل على GitHub…");
         new Thread(new Runnable() {
           public void run() {
             try {
                 long t0 = System.currentTimeMillis() / 1000L;
-                int code = dispatch(url, priv);
+                int code = dispatch(url, priv, toGofile);
                 if (code != 204) {
                     say("فشل بدء التشغيل (HTTP " + code + ").\nاتأكد إن التوكن صح وعنده صلاحية Actions.");
                     return;
@@ -182,9 +202,11 @@ public class MainActivity extends Activity {
                 long runId = 0;
                 for (int i = 0; i < 90; i++) {
                     Thread.sleep(6000);
+                    if (cancelled) { say("اتوقف."); return; }
                     JSONObject run = latestRun(t0);
                     if (run == null) { say("مستني التشغيل يظهر… (" + (i * 6) + "ث)"); continue; }
                     runId = run.optLong("id");
+                    currentRunId = runId;
                     String st = run.optString("status");
                     String cc = run.optString("conclusion");
                     say("التشغيل " + runId + " — " + st + (cc.isEmpty() ? "" : " / " + cc) + "\n(" + (i * 6) + "ث)");
@@ -193,11 +215,13 @@ public class MainActivity extends Activity {
                             say("التشغيل خلص بـ" + cc + ".\nالتفاصيل: https://github.com/" + OWNER + "/" + REPO + "/actions/runs/" + runId);
                             return;
                         }
-                        String watch = watchFromLogs(runId);
-                        if (watch != null) {
-                            say("تم الرفع ✅\n" + watch + "\n\nhttps://github.com/" + OWNER + "/" + REPO + "/actions/runs/" + runId);
+                        String marker = toGofile ? "GOFILE https://" : "WATCH https://";
+                        String link = linkFromLogs(runId, marker);
+                        if (link != null) {
+                            say("تم الرفع ✅\n" + link + "\n\n(اتنسخ على الكليب بورد)");
+                            copyToClipboard(link);
                         } else {
-                            say("التشغيل نجح بس ملقيتش سطر WATCH في اللوج.\nhttps://github.com/" + OWNER + "/" + REPO + "/actions/runs/" + runId);
+                            say("التشغيل نجح بس ملقيتش سطر النتيجة في اللوج.\nhttps://github.com/" + OWNER + "/" + REPO + "/actions/runs/" + runId);
                         }
                         return;
                     }
@@ -207,7 +231,7 @@ public class MainActivity extends Activity {
                 say("خطأ: " + e.getMessage());
             } finally {
                 runOnUiThread(new Runnable() {
-                    public void run() { runButton.setEnabled(true); }
+                    public void run() { runButton.setEnabled(true); gofileButton.setEnabled(true); }
                 });
             }
           }
@@ -226,7 +250,7 @@ public class MainActivity extends Activity {
         return c;
     }
 
-    private int dispatch(String videoUrl, boolean priv) throws Exception {
+    private int dispatch(String videoUrl, boolean priv, boolean toGofile) throws Exception {
         HttpURLConnection c = open("https://api.github.com/repos/" + OWNER + "/" + REPO
                 + "/actions/workflows/" + WORKFLOW + "/dispatches", "POST");
         c.setDoOutput(true);
@@ -235,6 +259,7 @@ public class MainActivity extends Activity {
         inputs.put("video_url", videoUrl);
         inputs.put("privacy", priv ? "private" : "public");
         inputs.put("title", "");
+        inputs.put("destination", toGofile ? "gofile" : "youtube");
         JSONObject body = new JSONObject();
         body.put("ref", "main");
         body.put("inputs", inputs);
@@ -271,7 +296,7 @@ public class MainActivity extends Activity {
         } catch (Exception e) { return 0; }
     }
 
-    private String watchFromLogs(long runId) throws Exception {
+    private String linkFromLogs(long runId, String marker) throws Exception {
         HttpURLConnection c = open("https://api.github.com/repos/" + OWNER + "/" + REPO
                 + "/actions/runs/" + runId + "/logs", "GET");
         if (c.getResponseCode() != 200) return null;
@@ -285,11 +310,11 @@ public class MainActivity extends Activity {
             int n;
             while ((n = z.read(buf)) > 0) bo.write(buf, 0, n);
             String text = new String(bo.toByteArray(), StandardCharsets.UTF_8);
-            int i = text.indexOf("WATCH https://");
+            int i = text.indexOf(marker);
             if (i >= 0) {
                 int end = text.indexOf('\n', i);
                 String line = end > 0 ? text.substring(i, end) : text.substring(i);
-                found = line.replace("WATCH ", "").trim();
+                found = line.substring(line.indexOf("https://")).trim();
                 break;
             }
         }
@@ -459,5 +484,31 @@ public class MainActivity extends Activity {
             })
             .setNegativeButton("إلغاء", null)
             .show();
+    }
+
+    private void stopJob() {
+        cancelled = true;
+        final long rid = currentRunId;
+        say("بوقف العملية…");
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    if (rid > 0) {
+                        HttpURLConnection c = open("https://api.github.com/repos/" + OWNER + "/" + REPO
+                                + "/actions/runs/" + rid + "/cancel", "POST");
+                        int code = c.getResponseCode();
+                        c.disconnect();
+                        say(code == 202 || code == 204 ? "اتوقف." : "اتوقف محلياً (GitHub رد " + code + ").");
+                    } else {
+                        say("اتوقف.");
+                    }
+                } catch (Exception e) {
+                    say("اتوقف محلياً (مش قادر أكنسل على GitHub: " + e.getMessage() + ")");
+                }
+                runOnUiThread(new Runnable() {
+                    public void run() { runButton.setEnabled(true); gofileButton.setEnabled(true); }
+                });
+            }
+        }).start();
     }
 }
