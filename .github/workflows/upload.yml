@@ -31,7 +31,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg
-          pip install -q -r requirements.txt
+          pip install -q -r requirements.txt yt-dlp
       - name: Download and upload
         env:
           VIDEO_URL: ${{ inputs.video_url }}
