@@ -8,7 +8,7 @@ OUT="${1:-instinct-uploader.apk}"
 rm -rf build && mkdir -p build/gen build/classes build/dex
 "$BT/aapt2" compile --dir res -o build/res.zip
 "$BT/aapt2" link -o build/base.apk -I "$PLAT" --manifest AndroidManifest.xml -R build/res.zip \
-  --java build/gen --min-sdk-version 24 --target-sdk-version 34 --auto-add-overlay
+  --java build/gen --min-sdk-version 24 --target-sdk-version 34 --auto-add-overlay -A assets
 javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$PLAT" -classpath "$PLAT" \
   -d build/classes build/gen/com/ytuploader/R.java src/com/ytuploader/MainActivity.java
 "$BT/d8" --lib "$PLAT" --min-api 24 --output build/dex $(find build/classes -name '*.class')
