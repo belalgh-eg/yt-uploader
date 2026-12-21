@@ -10,15 +10,22 @@ rm -rf build && mkdir -p build/gen build/classes build/dex
 "$BT/aapt2" link -o build/base.apk -I "$PLAT" --manifest AndroidManifest.xml -R build/res.zip \
   --java build/gen --min-sdk-version 24 --target-sdk-version 34 --auto-add-overlay
 javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$PLAT" -classpath "$PLAT" \
-  -d build/classes build/gen/com/instinct/uploader/R.java src/com/instinct/uploader/MainActivity.java
+  -d build/classes build/gen/com/ytuploader/R.java src/com/ytuploader/MainActivity.java
 "$BT/d8" --lib "$PLAT" --min-api 24 --output build/dex $(find build/classes -name '*.class')
 (cd build/dex && zip -q -X ../base.apk classes.dex)
 "$BT/zipalign" -f 4 build/base.apk build/aligned.apk
-if [ ! -f build/debug.keystore ]; then
-  keytool -genkeypair -keystore build/debug.keystore -storepass android -alias androiddebugkey \
-    -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+KS="${KEYSTORE:-release.keystore}"
+KS_PASS="${KEYSTORE_PASS:-ytuploader2026}"
+KS_ALIAS="${KEYSTORE_ALIAS:-ytuploader}"
+if [ -n "${KEYSTORE_B64:-}" ]; then
+  echo "$KEYSTORE_B64" | base64 -d > build/release.keystore
+  KS=build/release.keystore
 fi
-"$BT/apksigner" sign --ks build/debug.keystore --ks-pass pass:android --key-pass pass:android \
-  --out "$OUT" build/aligned.apk
+if [ ! -f "$KS" ]; then
+  echo "missing keystore $KS - refusing to build with a throwaway key" >&2
+  exit 1
+fi
+"$BT/apksigner" sign --ks "$KS" --ks-pass "pass:$KS_PASS" --ks-key-alias "$KS_ALIAS" \
+  --key-pass "pass:$KS_PASS" --out "$OUT" build/aligned.apk
 "$BT/apksigner" verify --print-certs "$OUT" | head -3
 ls -l "$OUT"
