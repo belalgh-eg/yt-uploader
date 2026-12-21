@@ -141,4 +141,9 @@ def gofile_upload(path, progress):
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except Exception as e:
+        # سطر ثابت التطبيق بيقراه ويعرضه، بدل ما يقول failure وخلاص
+        print('REASON', str(e).replace('\n', ' ')[:300], flush=True)
+        raise

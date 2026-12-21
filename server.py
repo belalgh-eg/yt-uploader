@@ -170,32 +170,68 @@ def _drive_download(fid, dest_dir, progress):
     return out
 
 
+# نفس قواعد تطبيق النقل (1.7.0): الأداة ما تعيدش بنفسها لأنها ما بتفرّقش
+# بين عطل عابر وبين 429 أو فحص روبوت، وإحنا بنعيد العابر بس.
+_TRANSIENT = re.compile(r'timed out|timeout|unable to download webpage|connection|network|'
+                        r'temporary failure|eof occurred|http error 5\d\d|service unavailable', re.I)
+_RATE = re.compile(r'http error 429|too many requests|rate.?limit', re.I)
+_BOT = re.compile(r"sign in to confirm|not a bot|bot check|confirm you.?re not a bot", re.I)
+# فيسبوك وإنستجرام ما بيورّوش فيديوهات كتير لغير المسجلين. لينك /share/ نفسه
+# بيتحل عادي والمستخرج بيوصل لرقم الفيديو، وبعدين الصفحة بترجع من غير فيديو.
+_NOVIDEO = re.compile(r'no video found|accessible in your browser without being logged|'
+                      r'login required|you must log in|log in to (see|view|continue)|'
+                      r'empty media response|requested content is not available', re.I)
+
+def _ytdlp_error(err):
+    # الرسالة جملة واحدة نضيفة لأن التطبيق بيعرضها زي ما هي، وتفاصيل الأداة
+    # بتتطبع لوحدها في اللوج.
+    if _RATE.search(err or ''):
+        return RuntimeError('الموقع قال استنى (429)، فوقفنا المحاولات.'), False
+    if _BOT.search(err or ''):
+        return RuntimeError('يوتيوب طلب فحص روبوت من عنوان السيرفر ده، ودي مشكلة عنوان مش لينك.'), False
+    if _NOVIDEO.search(err or ''):
+        return RuntimeError('الموقع مش بيوري الفيديو ده لغير المسجلين، فنزّله على التليفون وارفعه كملف.'), False
+    if _TRANSIENT.search(err or ''):
+        return RuntimeError('الموقع ما ردّش على السيرفر في الوقت المعقول، جرّب تاني بعد شوية.'), True
+    if re.search(r'private video|members-only|age|403|forbidden|unavailable|removed|404|unsupported url', err or '', re.I):
+        return RuntimeError('الموقع رفض اللينك أو الفيديو مش متاح.'), False
+    return RuntimeError('التنزيل فشل والسبب مش واضح من رد الموقع.'), False
+
 def _ytdlp(binary, url, dest_dir, progress):
     progress(5, 'بينزّل من الرابط…')
     out = os.path.join(dest_dir, 'source.%(ext)s')
     extra = []
     node = shutil.which('node')
     if node:
-        extra = ['--js-runtimes', 'node']
+        extra = ['--js-runtimes', 'node:' + node]
     ck = os.environ.get('YT_COOKIES_FILE')
     if ck and os.path.exists(ck):
         extra += ['--cookies', ck]
-    p = subprocess.run([binary, '-f', 'bv*+ba/b', '--merge-output-format', 'mp4',
-                        '-o', out, '--no-playlist', '--sleep-requests', '1',
-                        '--retries', '3', '--retry-sleep', '15'] + extra + [url],
-                       capture_output=True, text=True, timeout=3600)
-    if p.returncode != 0:
-        err = (p.stderr or '')
-        tail = err.strip().splitlines()[-3:]
-        if '429' in err or 'Too Many Requests' in err or 'Retry-After' in err:
-            raise RuntimeError('الموقع حَدّ الطلبات (429). وقّفنا المحاولات عشان ما نطوّلش العقاب — '
-                               'جرّب تاني بعد شوية. | ' + ' | '.join(tail)[:300])
-        raise RuntimeError('التنزيل فشل: ' + ' | '.join(tail)[:400])
+    # سقف 1080 مع بدائل: ما نطلبش صيغة يوتيوب مش هيديها لعنوان استضافة،
+    # ولو مفيش دمج صوت وصورة بينزل بأحسن ملف جاهز بدل ما يفشل.
+    fmt = 'bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b'
+    cmd = [binary, '--no-config', '--no-plugin-dirs', '-f', fmt,
+           '--merge-output-format', 'mp4', '-o', out, '--no-playlist',
+           '--socket-timeout', '60', '--retries', '0', '--extractor-retries', '0',
+           '--sleep-requests', '1'] + extra + ['--', url]
+    for attempt in range(3):
+        p = subprocess.run(cmd, capture_output=True, text=True, timeout=3600)
+        if p.returncode == 0:
+            break
+        # ملفات نص نزلة من محاولة عابرة ما تتلزقش في اللي بعدها
+        for f in os.listdir(dest_dir):
+            if f.startswith('source.'):
+                os.remove(os.path.join(dest_dir, f))
+        raw = p.stderr or p.stdout or ''
+        print('yt-dlp:', ' | '.join(raw.strip().splitlines()[-2:])[:400], flush=True)
+        error, transient = _ytdlp_error(raw)
+        if not transient or attempt == 2:
+            raise error
+        time.sleep(2 * (attempt + 1))
     for f in os.listdir(dest_dir):
         if f.startswith('source.'):
             return os.path.join(dest_dir, f)
     raise RuntimeError('التنزيل خلص من غير ملف.')
-
 
 def _http_download(url, dest_dir, progress):
     out = os.path.join(dest_dir, 'source.mp4')

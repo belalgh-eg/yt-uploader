@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.ytuploader"
-    android:versionCode="12"
-    android:versionName="1.11">
+    android:versionCode="15"
+    android:versionName="1.14">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34"/>
     <application android:label="YT Uploader" android:icon="@android:drawable/ic_menu_upload"
-        android:usesCleartextTraffic="false" android:allowBackup="false">
+        android:usesCleartextTraffic="false" android:allowBackup="false"
+        android:supportsRtl="true" android:theme="@android:style/Theme.Material.NoActionBar">
         <activity android:name=".MainActivity" android:exported="true"
             android:label="YT Uploader">
             <intent-filter>
