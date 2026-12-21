@@ -21,6 +21,8 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.text.Editable;
+import android.text.TextWatcher;
 import android.widget.TextView;
 
 import org.json.JSONObject;
@@ -39,8 +41,8 @@ public class MainActivity extends Activity {
     private static final String OWNER = "belalgh-eg";
     private static final String REPO = "yt-uploader";
     private static final String WORKFLOW = "upload.yml";
-    private static final int VERSION_CODE = 11;
-    private static final String VERSION_NAME = "1.10";
+    private static final int VERSION_CODE = 12;
+    private static final String VERSION_NAME = "1.11";
 
     private EditText linkBox;
     private CheckBox privateBox;
@@ -50,6 +52,7 @@ public class MainActivity extends Activity {
     private SharedPreferences prefs;
     private Button gofileButton;
     private Button driveButton;
+    private TextView typeLabel;
     private Button stopButton;
     private volatile boolean cancelled = false;
     private volatile long currentRunId = 0;
@@ -96,6 +99,19 @@ public class MainActivity extends Activity {
         linkBox.setHintTextColor(Color.parseColor("#6b7280"));
         root.addView(linkBox);
 
+        typeLabel = new TextView(this);
+        typeLabel.setTextSize(12);
+        typeLabel.setTextColor(Color.parseColor("#9aa0a6"));
+        typeLabel.setPadding(0, 6, 0, 12);
+        typeLabel.setText("النوع: —");
+        root.addView(typeLabel);
+
+        linkBox.addTextChangedListener(new TextWatcher() {
+            public void beforeTextChanged(CharSequence c, int a, int b, int d) { }
+            public void onTextChanged(CharSequence c, int a, int b, int d) { }
+            public void afterTextChanged(Editable e) { updateType(); }
+        });
+
         privateBox = new CheckBox(this);
         privateBox.setText("ارفع الفيديو private");
         privateBox.setTextColor(Color.WHITE);
@@ -112,12 +128,6 @@ public class MainActivity extends Activity {
         runButton.setText("ارفع على يوتيوب");
         root.addView(runButton);
 
-        Button ytButton = new Button(this);
-        ytButton.setText("نزّل من يوتيوب");
-        root.addView(ytButton);
-        ytButton.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { startYoutube(); }
-        });
 
         gofileButton = new Button(this);
         gofileButton.setText("ارفع اللينك على gofile");
@@ -233,6 +243,10 @@ public class MainActivity extends Activity {
         cancelled = false;
         currentRunId = 0;
         runButton.setEnabled(false);
+        if ("youtube".equals(platformOf(url))) {
+            say("تحذير: يوتيوب بيرفض التنزيل من السيرفر دلوقتي (محتاج كوكيز الحساب). "
+                + "هحاول برضه ولو رفض هيظهر السبب هنا.");
+        }
         say("gofile".equals(dest) ? "ببدأ التنزيل والرفع على gofile من GitHub…"
                 : "drive".equals(dest) ? "ببدأ التنزيل والرفع على Google Drive من GitHub…"
                 : "ببدأ التشغيل على GitHub…");
@@ -581,13 +595,33 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void startYoutube() {
-        String url = linkBox.getText().toString().trim();
-        if (!(url.contains("youtu.be") || url.contains("youtube.com"))) {
-            say("الزرار ده للينكات يوتيوب بس. الصق لينك يوتيوب في الخانة الأول.");
-            return;
-        }
-        say("يوتيوب: بيحاول ينزّل على السيرفر… لو يوتيوب رفض هيظهر السبب هنا.");
-        startJob("gofile");
+
+    private String platformOf(String url) {
+        String u = url == null ? "" : url.toLowerCase();
+        if (u.contains("youtu.be") || u.contains("youtube.com")) return "youtube";
+        if (u.contains("facebook.com") || u.contains("fb.watch")) return "facebook";
+        if (u.contains("tiktok.com")) return "tiktok";
+        if (u.contains("dailymotion.com") || u.contains("dai.ly")) return "dailymotion";
+        if (u.contains("instagram.com")) return "instagram";
+        if (u.contains("vimeo.com")) return "vimeo";
+        if (u.contains("drive.google.com")) return "drive";
+        if (u.matches(".*\\.(mp4|mov|m4v|webm|mkv)(\\?.*)?$")) return "mp4";
+        return "";
+    }
+
+    private void updateType() {
+        if (typeLabel == null) return;
+        String p = platformOf(linkBox.getText().toString().trim());
+        String name;
+        if (p.equals("youtube")) name = "يوتيوب — السيرفر بيرفضه حالياً (محتاج كوكيز الحساب)";
+        else if (p.equals("facebook")) name = "فيسبوك — مدعوم";
+        else if (p.equals("tiktok")) name = "تيك توك — مدعوم";
+        else if (p.equals("dailymotion")) name = "ديلي موشن — مدعوم";
+        else if (p.equals("instagram")) name = "انستجرام — متجرّبش";
+        else if (p.equals("vimeo")) name = "فيميو — متجرّبش بالكامل";
+        else if (p.equals("drive")) name = "Google Drive — مدعوم";
+        else if (p.equals("mp4")) name = "ملف مباشر (mp4) — مدعوم";
+        else name = "—";
+        typeLabel.setText("النوع: " + name);
     }
 }
