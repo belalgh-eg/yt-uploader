@@ -39,11 +39,12 @@ public class MainActivity extends Activity {
     private static final String OWNER = "belalgh-eg";
     private static final String REPO = "yt-uploader";
     private static final String WORKFLOW = "upload.yml";
-    private static final int VERSION_CODE = 9;
-    private static final String VERSION_NAME = "1.8";
+    private static final int VERSION_CODE = 10;
+    private static final String VERSION_NAME = "1.9";
 
     private EditText linkBox;
     private CheckBox privateBox;
+    private CheckBox shareBox;
     private Button runButton;
     private TextView status;
     private SharedPreferences prefs;
@@ -109,6 +110,12 @@ public class MainActivity extends Activity {
         downloadButton.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { downloadFile(); }
         });
+
+        shareBox = new CheckBox(this);
+        shareBox.setText("خلي الملف قابل للمشاركة (أي حد عنده اللينك)");
+        shareBox.setTextColor(Color.WHITE);
+        shareBox.setChecked(false);
+        root.addView(shareBox);
 
         driveButton = new Button(this);
         driveButton.setText("ارفع اللينك على Google Drive");
@@ -287,6 +294,7 @@ public class MainActivity extends Activity {
         inputs.put("privacy", priv ? "private" : "public");
         inputs.put("title", "");
         inputs.put("destination", dest);
+        inputs.put("share", shareBox.isChecked() ? "1" : "0");
         JSONObject body = new JSONObject();
         body.put("ref", "main");
         body.put("inputs", inputs);
