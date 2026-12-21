@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Builds and signs a debug APK with the Android SDK (no Gradle).
+set -euo pipefail
+: "${ANDROID_HOME:?set ANDROID_HOME}"
+BT="$ANDROID_HOME/build-tools/34.0.0"
+PLAT="$ANDROID_HOME/platforms/android-34/android.jar"
+OUT="${1:-instinct-uploader.apk}"
+rm -rf build && mkdir -p build/gen build/classes build/dex
+"$BT/aapt2" compile --dir res -o build/res.zip
+"$BT/aapt2" link -o build/base.apk -I "$PLAT" --manifest AndroidManifest.xml -R build/res.zip \
+  --java build/gen --min-sdk-version 24 --target-sdk-version 34 --auto-add-overlay
+javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$PLAT" -classpath "$PLAT" \
+  -d build/classes build/gen/com/instinct/uploader/R.java src/com/instinct/uploader/MainActivity.java
+"$BT/d8" --lib "$PLAT" --min-api 24 --output build/dex $(find build/classes -name '*.class')
+(cd build/dex && zip -q -X ../base.apk classes.dex)
+"$BT/zipalign" -f 4 build/base.apk build/aligned.apk
+if [ ! -f build/debug.keystore ]; then
+  keytool -genkeypair -keystore build/debug.keystore -storepass android -alias androiddebugkey \
+    -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+fi
+"$BT/apksigner" sign --ks build/debug.keystore --ks-pass pass:android --key-pass pass:android \
+  --out "$OUT" build/aligned.apk
+"$BT/apksigner" verify --print-certs "$OUT" | head -3
+ls -l "$OUT"
