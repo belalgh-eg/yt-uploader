@@ -2,10 +2,6 @@ package com.ytuploader;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.app.DownloadManager;
-import android.content.BroadcastReceiver;
-import android.content.IntentFilter;
-import android.os.Build;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -42,10 +38,8 @@ public class MainActivity extends Activity {
     private static final String OWNER = "belalgh-eg";
     private static final String REPO = "yt-uploader";
     private static final String WORKFLOW = "upload.yml";
-    private static final int VERSION_CODE = 4;
-    private static final String VERSION_NAME = "1.3";
-    private static final String VERSION_URL = "https://raw.githubusercontent.com/belalgh-eg/yt-uploader/main/version.json";
-    private long downloadId = -1;
+    private static final int VERSION_CODE = 5;
+    private static final String VERSION_NAME = "1.4";
 
     private EditText linkBox;
     private CheckBox privateBox;
@@ -53,7 +47,6 @@ public class MainActivity extends Activity {
     private TextView status;
     private SharedPreferences prefs;
     private Button gofileButton;
-    private Button updateButton;
     private static final int PICK_FILE = 4711;
 
     @Override
@@ -102,9 +95,6 @@ public class MainActivity extends Activity {
         gofileButton.setText("ارفع ملف من التليفون على gofile");
         root.addView(gofileButton);
 
-        updateButton = new Button(this);
-        updateButton.setText("تحقق من تحديث (الإصدار " + VERSION_NAME + ")");
-        root.addView(updateButton);
 
         Button changeToken = new Button(this);
         changeToken.setText("تغيير توكن GitHub");
@@ -141,13 +131,9 @@ public class MainActivity extends Activity {
         gofileButton.setOnClickListener(new View.OnClickListener() {
             public void onClick(View v) { pickFile(); }
         });
-        updateButton.setOnClickListener(new View.OnClickListener() {
-            public void onClick(View v) { checkUpdate(true); }
-        });
 
-        if (!token().isEmpty()) say("التوكن محفوظ على التليفون ✅ — مش هيتطلب تاني.");
-        registerDownloadReceiver();
-        checkUpdate(false);
+        say("الإصدار " + VERSION_NAME + (token().isEmpty() ? "" : " — التوكن محفوظ على التليفون ✅"));
+
 
         if (token().isEmpty()) askToken();
     }
@@ -460,86 +446,6 @@ public class MainActivity extends Activity {
         return o.getJSONObject("data").getString("downloadPage");
     }
 
-    // ---------- in-app update ----------
-    private void checkUpdate(final boolean manual) {
-        if (manual) say("بتأكد من التحديث…");
-        new Thread(new Runnable() {
-            public void run() {
-                try {
-                    HttpURLConnection c = (HttpURLConnection) new URL(VERSION_URL).openConnection();
-                    c.setConnectTimeout(15000);
-                    c.setReadTimeout(20000);
-                    c.setRequestProperty("User-Agent", "instinct-uploader-app");
-                    if (c.getResponseCode() != 200) throw new Exception("HTTP " + c.getResponseCode());
-                    JSONObject o = new JSONObject(readAll(c.getInputStream()));
-                    c.disconnect();
-                    final int code = o.optInt("versionCode", 0);
-                    final String name = o.optString("versionName", "");
-                    final String url = o.optString("url", "");
-                    if (code > VERSION_CODE && !url.isEmpty()) {
-                        runOnUiThread(new Runnable() {
-                            public void run() { promptUpdate(name, url); }
-                        });
-                    } else if (manual) {
-                        say("التطبيق محدّث بالفعل (الإصدار " + VERSION_NAME + ").");
-                    }
-                } catch (Exception e) {
-                    if (manual) say("مش قادر أتحقق من التحديث: " + e.getMessage());
-                }
-            }
-        }).start();
-    }
-
-    private void promptUpdate(String name, final String url) {
-        new AlertDialog.Builder(this)
-            .setTitle("تحديث جديد: " + name)
-            .setMessage("فيه إصدار أحدث من التطبيق. تحمّل دلوقتي؟")
-            .setPositiveButton("تحميل", new android.content.DialogInterface.OnClickListener() {
-                public void onClick(android.content.DialogInterface d, int w) { downloadApk(url); }
-            })
-            .setNegativeButton("بعدين", null)
-            .show();
-    }
-
-    private void downloadApk(String url) {
-        try {
-            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
-            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
-            req.setTitle("YT Uploader");
-            req.setMimeType("application/vnd.android.package-archive");
-            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            req.setDestinationInExternalFilesDir(this, android.os.Environment.DIRECTORY_DOWNLOADS, "yt-uploader.apk");
-            downloadId = dm.enqueue(req);
-            say("بينزّل التحديث…");
-        } catch (Exception e) {
-            say("فشل التنزيل: " + e.getMessage());
-        }
-    }
-
-    private void registerDownloadReceiver() {
-        BroadcastReceiver r = new BroadcastReceiver() {
-            @Override
-            public void onReceive(Context ctx, Intent intent) {
-                long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
-                if (id != downloadId) return;
-                try {
-                    DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
-                    Uri apk = dm.getUriForDownloadedFile(id);
-                    if (apk == null) { say("التنزيل فشل."); return; }
-                    Intent i = new Intent(Intent.ACTION_VIEW);
-                    i.setDataAndType(apk, "application/vnd.android.package-archive");
-                    i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-                    startActivity(i);
-                    say("دوس تثبيت في الشاشة اللي هتفتح.");
-                } catch (Exception e) {
-                    say("مش قادر أفتح المثبّت: " + e.getMessage());
-                }
-            }
-        };
-        IntentFilter f = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
-        if (Build.VERSION.SDK_INT >= 33) registerReceiver(r, f, Context.RECEIVER_EXPORTED);
-        else registerReceiver(r, f);
-    }
 
     private void changeTokenDialog() {
         new AlertDialog.Builder(this)
