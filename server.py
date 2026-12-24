@@ -295,10 +295,18 @@ def _ytdlp(binary, url, dest_dir, progress):
         extra = ['--js-runtimes', 'node:' + node]
     # مفيش كوكيز حساب في أي مسار: يوتيوب بيعدي على خدمة Railway، والباقي
     # بينزل زي ما هو متاح لغير المسجلين.
-    # سقف 1080 مع بدائل: لو مفيش دمج صوت وصورة بينزل بأحسن ملف جاهز بدل ما يفشل.
-    fmt = 'bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b'
-    cmd = [binary, '--no-config', '--no-plugin-dirs', '-f', fmt,
-           '--merge-output-format', 'mp4', '-o', out, '--no-playlist',
+    # أعلى جودة من غير سقف: أحسن فيديو + أحسن صوت وندمجهم mp4. السقف 1080
+    # اللي كان هنا كان بينزّل نسخة أوطى لما الموقع يعرض أعلى من كده (زي فيسبوك
+    # اللي بيدي 4K أو ريلز 1080×1920). الدمج محتاج ffmpeg، ولو مش موجود
+    # بينزل أحسن ملف مجهّز (صوته معاه) بدل ما يفشل.
+    if shutil.which('ffmpeg'):
+        fmt = 'bv*+ba/b'
+        merge = ['--merge-output-format', 'mp4']
+    else:
+        fmt = 'b'
+        merge = []
+    cmd = [binary, '--no-config', '--no-plugin-dirs', '-f', fmt] + merge + [
+           '-o', out, '--no-playlist',
            '--socket-timeout', '60', '--retries', '0', '--extractor-retries', '0',
            '--sleep-requests', '1'] + extra + ['--', url]
     for attempt in range(3):
@@ -317,8 +325,29 @@ def _ytdlp(binary, url, dest_dir, progress):
         time.sleep(2 * (attempt + 1))
     for f in os.listdir(dest_dir):
         if f.startswith('source.'):
-            return os.path.join(dest_dir, f)
+            path = os.path.join(dest_dir, f)
+            progress(50, 'نزل: ' + _describe_media(path))
+            return path
     raise RuntimeError('التنزيل خلص من غير ملف.')
+
+
+def _describe_media(path):
+    """WxH and size of the downloaded file, so the run log shows the real quality."""
+    size = os.path.getsize(path) / 1e6
+    text = f'{size:.0f} ميجا'
+    probe = shutil.which('ffprobe')
+    if probe:
+        try:
+            r = subprocess.run([probe, '-v', 'error', '-select_streams', 'v:0',
+                                '-show_entries', 'stream=width,height',
+                                '-of', 'csv=p=0:s=x', path],
+                               capture_output=True, text=True, timeout=60)
+            dims = (r.stdout or '').strip().splitlines()[0].strip()
+            if dims and 'x' in dims:
+                text = f'{dims} · {text}'
+        except Exception:
+            pass
+    return text
 
 def _http_download(url, dest_dir, progress):
     out = os.path.join(dest_dir, 'source.mp4')
