@@ -360,7 +360,11 @@ public class MainActivity extends Activity {
             TextView s = tv(segNames[i], 15, MUTED_DARK, false);
             s.setGravity(Gravity.CENTER);
             s.setOnClickListener(new View.OnClickListener() {
-                public void onClick(View v) { selectDest(DESTS[idx]); }
+                public void onClick(View v) {
+                    // مصدر يوتيوب وجهته Drive بقرار بلال، فالاختيار بيتثبت عليها
+                    if ("youtube".equals(platformOf(linkBox.getText().toString().trim()))) selectDest("drive");
+                    else selectDest(DESTS[idx]);
+                }
             });
             segments[i] = s;
             seg.addView(s, lp(0, dp(48), 1f));
@@ -866,22 +870,24 @@ public class MainActivity extends Activity {
 
     // ================= تشغيل GitHub =================
 
-    private void startJob(final String destination) {
+    private void startJob(String destination) {
         final String url = linkBox.getText().toString().trim();
+        if ("youtube".equals(platformOf(url))) destination = "drive";
+        final String destFinal = destination;
         if (url.isEmpty()) { say("الصق لينك الأول."); return; }
         if (token().isEmpty()) { askToken(); return; }
         final boolean priv = privateOn;
         final boolean share = shareOn;
         currentRunId = 0;
         beginRun(1);
-        say("gofile".equals(destination) ? "ببدأ التنزيل والرفع على gofile من GitHub…"
-                : "drive".equals(destination) ? "ببدأ التنزيل والرفع على Google Drive من GitHub…"
+        say("gofile".equals(destFinal) ? "ببدأ التنزيل والرفع على gofile من GitHub…"
+                : "drive".equals(destFinal) ? "ببدأ التنزيل والرفع على Google Drive من GitHub…"
                 : "ببدأ التشغيل على GitHub…");
         new Thread(new Runnable() {
           public void run() {
             try {
                 long t0 = System.currentTimeMillis() / 1000L;
-                int code = dispatch(url, priv, share, destination);
+                int code = dispatch(url, priv, share, destFinal);
                 if (code != 204) {
                     say("فشل بدء التشغيل (HTTP " + code + ").\nاتأكد إن التوكن صح وعنده صلاحية Actions.");
                     return;
@@ -908,12 +914,12 @@ public class MainActivity extends Activity {
                         showResult(runUrl, null);
                         return;
                     }
-                    String marker = "gofile".equals(destination) ? "GOFILE https://"
-                            : "drive".equals(destination) ? "DRIVE https://" : "WATCH https://";
+                    String marker = "gofile".equals(destFinal) ? "GOFILE https://"
+                             : "drive".equals(destFinal) ? "DRIVE https://" : "WATCH https://";
                     // تنزيل لوج واحد للينك والمباشر، مش اتنين
                     String logs = logsWith(runId, marker);
                     String link = logs == null ? null : LogText.link(logs, marker);
-                    String direct = logs == null || !"gofile".equals(destination)
+                    String direct = logs == null || !"gofile".equals(destFinal)
                             ? null : LogText.link(logs, "GOFILE_DIRECT https://");
                     if (link != null) {
                         say("تم الرفع ✅\n(اتنسخ على الكليب بورد)");
@@ -1298,8 +1304,17 @@ public class MainActivity extends Activity {
 
     private String platformOf(String url) {
         String u = url == null ? "" : url.toLowerCase();
-        if (u.contains("youtu.be") || u.contains("youtube.com")
-                || u.contains("youtube-nocookie.com")) return "youtube";
+        // يوتيوب بالمضيف الحقيقي مش باحتواء النص: youtube.com.evil.com مش يوتيوب
+        try {
+            Uri uri = Uri.parse(url == null ? "" : url.trim());
+            String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase();
+            String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase();
+            if (("http".equals(scheme) || "https".equals(scheme))
+                    && (host.equals("youtube.com") || host.endsWith(".youtube.com")
+                        || host.equals("youtu.be") || host.endsWith(".youtu.be")
+                        || host.equals("youtube-nocookie.com") || host.endsWith(".youtube-nocookie.com")))
+                return "youtube";
+        } catch (Exception ignored) { }
         if (u.contains("facebook.com") || u.contains("fb.watch")) return "facebook";
         if (u.contains("tiktok.com")) return "tiktok";
         if (u.contains("dailymotion.com") || u.contains("dai.ly")) return "dailymotion";
@@ -1314,7 +1329,7 @@ public class MainActivity extends Activity {
         if (typeLabel == null) return;
         String p = platformOf(linkBox.getText().toString().trim());
         String name;
-        if (p.equals("youtube")) name = "يوتيوب — مدعوم";
+        if (p.equals("youtube")) { name = "يوتيوب — مدعوم"; if (!"drive".equals(dest) && mainButton != null && segments[0] != null) selectDest("drive"); }
         else if (p.equals("facebook")) name = "فيسبوك — مدعوم";
         else if (p.equals("tiktok")) name = "تيك توك — مدعوم";
         else if (p.equals("dailymotion")) name = "ديلي موشن — مدعوم";
