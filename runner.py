@@ -2,7 +2,10 @@
 """GitHub Actions runner: download a video link and upload it to the channel.
 
 Env: VIDEO_URL (required), TITLE, DESCRIPTION, TAGS, PRIVACY (public|private),
-     TOKEN_JSON, CLIENT_JSON (repo secrets), YTDLP (optional path).
+     TOKEN_JSON, CLIENT_JSON (repo secrets), YTDLP (optional path),
+     TRANSFER_SERVER_URL + TRANSFER_SERVICE_KEY (YouTube extractor service).
+YouTube sources always land on Drive (Bilal, 2026-12-25), whatever
+DESTINATION says; every other source keeps the chosen destination.
 Writes the watch URL to $GITHUB_STEP_SUMMARY and prints it.
 """
 import json, os, sys, tempfile, shutil, time
@@ -22,6 +25,8 @@ def main():
     tags = [t.strip() for t in (os.environ.get('TAGS') or '').split(',') if t.strip()]
     publish = (os.environ.get('PRIVACY') or 'public').strip().lower() != 'private'
     destination = (os.environ.get('DESTINATION') or 'youtube').strip().lower()
+    if server.is_youtube_url(url):
+        destination = 'drive'
     share = (os.environ.get('SHARE') or '0').strip() in ('1', 'true', 'yes')
 
     def progress(pct, msg):

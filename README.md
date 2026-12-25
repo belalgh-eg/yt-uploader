@@ -10,6 +10,7 @@
 - `build.sh` — بناء APK من غير Gradle: aapt2 → javac → d8 → zipalign → apksigner.
 - `assets/` + `patch-manifest.json` + `CHANGELOG.md` — تاريخ الإصدارات جوه التطبيق نفسه.
 - `.github/workflows/upload.yml` — الـworkflow اللي بينزّل ويرفع (يوتيوب / gofile / درايف).
+- `botkeep-service/` — خدمة استخراج يوتيوب المستقلة اللي بتتنشر على Botkeep، باختباراتها وشرح نشرها.
 - `.github/workflows/build-apk.yml` — بيبني الـAPK على GitHub ويطلّعه artifact.
 - `server.py` / `runner.py` — منطق التنزيل والرفع اللي الـworkflow بيشغّله.
 
@@ -24,9 +25,9 @@ bash build.sh yt-uploader.apk
 
 ## الأسرار المطلوبة (مش موجودة في الملف ده)
 في Settings → Secrets and variables → Actions:
-`TOKEN_JSON`, `CLIENT_JSON`, `GDRIVE_TOKEN_JSON`, `KEYSTORE_B64`, `KEYSTORE_PASS`, `KEYSTORE_ALIAS`, و`TRANSFER_SERVER_URL` و`TRANSFER_SERVICE_KEY` لخدمة يوتيوب المستقلة على Railway. مفيش كوكيز حساب في أي مسار.
+`TOKEN_JSON`, `CLIENT_JSON`, `GDRIVE_TOKEN_JSON`, `KEYSTORE_B64`, `KEYSTORE_PASS`, `KEYSTORE_ALIAS`، ولتنزيل يوتيوب `TRANSFER_SERVER_URL` (عنوان خدمة Botkeep) و`TRANSFER_SERVICE_KEY` (نفس مفتاح الخدمة). مفيش كوكيز حساب في أي مسار.
 
 ## حالة المنصات (متحقَّق منها بالتجربة)
 - فيسبوك ريلز ✅ · تيك توك ✅ · ديلي موشن ✅ · mp4 مباشر ✅ · روابط Drive ✅
-- يوتيوب: الـrunner نفسه مرفوض (فحص روبوت، 3 من 3)، فاللينكات دي بتعدي على خدمة Railway المستقلة وحدها. لو الخدمة رفضت أو مش مظبوطة، التشغيل بيقول السبب في سطر REASON وما بيحاولش ينزّل يوتيوب على الـrunner.
+- يوتيوب كمصدر: رجع بقرار بلال في 2026-12-25. التنزيل على سيرفر Botkeep المجاني عبر خدمة الاستخراج في `botkeep-service/` (مهمة غير متزامنة، جودة 720 بتنزل درجة لو الحجم عدى 300 ميجا، مهمة واحدة في المرة)، والرانر يسحب الملف ويرفعه على Google Drive. الرانر نفسه ما بينزّلش يوتيوب أبدًا، ولو الخدمة رفضت أو عنوانها ومفتاحها مش محطوطين بيقف ويقول السبب. الحساب والعرض جاهزين لحد 2027-03-25، بس لسه ما اتنشرش ولا اتجرب حي. يوتيوب كوجهة رفع زي ما هو لباقي المصادر.
 - انستجرام وفيميو: متجرّبوش بشكل كامل.

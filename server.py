@@ -55,7 +55,6 @@ def _nice_name(url):
     host = (url.split('/')[2] if '://' in url else '').lower()
     platform = ('facebook' if 'facebook' in host or 'fb.watch' in host else
                 'tiktok' if 'tiktok' in host else
-                'youtube' if 'youtu' in host else
                 'instagram' if 'instagram' in host else
                 'dailymotion' if 'dailymotion' in host else
                 'vimeo' if 'vimeo' in host else
@@ -140,6 +139,16 @@ def _gofile_direct(url):
 
 
 _YOUTUBE_HOSTS = ('youtube.com', 'youtu.be', 'youtube-nocookie.com')
+# يوتيوب رجع بقرار بلال في 2026-12-25: التنزيل على سيرفر Botkeep المجاني
+# عبر خدمة الاستخراج المستقلة، وبعدين الرفع على Drive. الرانر نفسه ما
+# بينزّلش يوتيوب أبدًا: عناوين GitHub بتاخد فحص روبوت (3 من 3)، ولو
+# الخدمة رفضت أو مش مظبوطة بيقف ويقول السبب، من غير محاولة بديلة.
+# الجملة دي موجودة أصلًا في كود الخدمة، وبتتقال لما عنوانها أو مفتاحها
+# مش محطوطين عند الرانر.
+YOUTUBE_SERVICE_UNCONFIGURED = 'يوتيوب بيعدي على سيرفر Botkeep وهو مش مظبوط لسه.'
+# سقف السحب من الخدمة: نفس سقفها الافتراضي على ديسك الواحد جيجا،
+# وزيادة بسيطة عشان اختلاف التقريب ما يوقعش ملف سليم على آخر بايت.
+YOUTUBE_SERVICE_MAX_BYTES = 320_000_000
 
 
 def is_youtube_url(url):
@@ -158,75 +167,124 @@ def is_youtube_url(url):
     return any(host == h or host.endswith('.' + h) for h in _YOUTUBE_HOSTS)
 
 
-def _youtube_via_service(url, dest_dir, progress):
-    """Download a YouTube link through the standalone Railway service.
 
-    YouTube bot-checks GitHub runner addresses, so the runner never
-    downloads YouTube itself and never falls back to doing so: a refusal
-    from the service is the answer, in the service's own sentence. No
-    cookies anywhere in this path.
+def _service_base():
+    """Validated extractor-service base URL + key from the environment.
+
+    The key only ever travels to this exact origin over https (http is
+    allowed for a localhost test service only), with redirects refused,
+    so a misconfigured or redirected address cannot collect it.
     """
     base = (os.environ.get('TRANSFER_SERVER_URL') or '').strip().rstrip('/')
     key = (os.environ.get('TRANSFER_SERVICE_KEY') or '').strip()
     if not base or not key:
-        raise RuntimeError('يوتيوب بيعدي على سيرفر Railway وهو مش مظبوط لسه.')
-    progress(5, 'بينزّل من الرابط…')
-    unreachable = RuntimeError('ما قدرناش نوصل لسيرفر Railway اللي بينزّل يوتيوب.')
+        raise RuntimeError(YOUTUBE_SERVICE_UNCONFIGURED)
+    u = urllib.parse.urlparse(base)
+    local = u.hostname in ('127.0.0.1', 'localhost', '::1')
+    if u.scheme != 'https' and not (local and u.scheme == 'http'):
+        raise RuntimeError(YOUTUBE_SERVICE_UNCONFIGURED)
+    if not u.hostname or u.username or u.password or u.query or u.fragment:
+        raise RuntimeError(YOUTUBE_SERVICE_UNCONFIGURED)
+    return base, key
+
+
+def _service_error(resp):
+    """The service's one Arabic sentence, exactly as it sent it."""
     try:
-        # قراءة طويلة عن قصد: الخدمة بتنزّل الفيديو الأول وبعدين تبعته،
-        # فأول بايت ممكن يتأخر دقايق. المهلة دي بين البايتات مش للكل.
-        r = requests.post(base + '/api/service/youtube',
-                          headers={'X-Service-Key': key},
-                          json={'url': url, 'quality': 1080},
-                          stream=True, timeout=(15, 1200))
+        msg = (resp.json() or {}).get('error')
+    except Exception:
+        msg = None
+    return RuntimeError(msg or YOUTUBE_SERVICE_UNCONFIGURED)
+
+
+def _youtube_service_download(url, dest_dir, progress):
+    """Fetch one YouTube video through the Botkeep extractor service.
+
+    Async job contract: create, poll, stream the file down, delete the
+    job. Any refusal surfaces the service's own sentence; there is no
+    fallback download on this runner.
+    """
+    base, key = _service_base()
+    headers = {'X-Service-Key': key}
+    progress(5, 'بينزّل من الرابط…')
+    try:
+        r = requests.post(base + '/api/service/youtube', headers=headers,
+                          json={'url': url, 'quality': 720},
+                          timeout=(10, 60), allow_redirects=False)
     except requests.RequestException:
-        raise unreachable
-    with r:
-        if r.status_code != 200:
-            sentence = ''
+        raise RuntimeError(YOUTUBE_SERVICE_UNCONFIGURED)
+    if r.status_code != 202:
+        raise _service_error(r)
+    try:
+        job_id = (r.json() or {}).get('jobId')
+    except Exception:
+        job_id = None
+    if not job_id or not re.fullmatch(r'[A-Za-z0-9_-]+', str(job_id)):
+        raise RuntimeError(YOUTUBE_SERVICE_UNCONFIGURED)
+    job_url = base + '/api/service/youtube/' + str(job_id)
+    try:
+        deadline = time.time() + 50 * 60
+        while True:
+            if time.time() > deadline:
+                raise RuntimeError(YOUTUBE_SERVICE_UNCONFIGURED)
+            time.sleep(10)
             try:
-                sentence = str((r.json() or {}).get('error') or '').strip()
+                st = requests.get(job_url, headers=headers,
+                                  timeout=(10, 60), allow_redirects=False)
+            except requests.RequestException:
+                continue  # عطل شبكة عابر أثناء المتابعة مش نهاية المهمة
+            if st.status_code != 200:
+                raise _service_error(st)
+            try:
+                state = st.json() or {}
             except Exception:
-                sentence = ''
-            sentence = ' '.join(sentence.split())[:300]
-            # جملة الخدمة زي ما هي مهما كان الـcode، حتى لو مش معروف لينا
-            raise RuntimeError(sentence or
-                               'سيرفر Railway رفض تنزيل يوتيوب من غير سبب مكتوب.')
-        name = urllib.parse.unquote(r.headers.get('X-Filename') or '')
-        ext = os.path.splitext(os.path.basename(name))[1].lower()
-        if ext not in ('.mp4', '.mov', '.m4v', '.webm', '.mkv'):
-            ext = '.mp4'
-        title = urllib.parse.unquote(r.headers.get('X-Video-Title') or '').strip()
-        if title:
-            print('TITLE', ' '.join(title.split())[:200], flush=True)
-        out = os.path.join(dest_dir, 'source' + ext)
-        total = int(r.headers.get('Content-Length') or 0)
-        got = 0
-        try:
+                raise RuntimeError(YOUTUBE_SERVICE_UNCONFIGURED)
+            if state.get('state') == 'error':
+                raise RuntimeError(state.get('error') or YOUTUBE_SERVICE_UNCONFIGURED)
+            if state.get('state') == 'done':
+                break
+            progress(20, 'بينزّل من الرابط…')
+        progress(35, 'بينزّل من الرابط…')
+        with requests.get(job_url + '/file', headers=headers, stream=True,
+                          timeout=(10, 300), allow_redirects=False) as resp:
+            if resp.status_code != 200:
+                raise _service_error(resp)
+            name = urllib.parse.unquote(resp.headers.get('X-Filename') or '')
+            name = os.path.basename(name.replace('\\', '/')).strip()
+            ext = os.path.splitext(name)[1].lower()
+            if ext not in ('.mp4', '.m4v', '.mov', '.mkv', '.webm'):
+                name, ext = 'video.mp4', '.mp4'
+            if not name or name.startswith('.'):
+                name = 'video' + ext
+            out = os.path.join(dest_dir, name)
+            total = int(resp.headers.get('Content-Length') or 0)
+            if total > YOUTUBE_SERVICE_MAX_BYTES:
+                raise RuntimeError(YOUTUBE_SERVICE_UNCONFIGURED)
+            got = 0
             with open(out, 'wb') as f:
-                for chunk in r.iter_content(1 << 20):
-                    if not chunk:
-                        continue
-                    f.write(chunk)
+                for chunk in resp.iter_content(1 << 20):
                     got += len(chunk)
+                    if got > YOUTUBE_SERVICE_MAX_BYTES:
+                        raise RuntimeError(YOUTUBE_SERVICE_UNCONFIGURED)
+                    f.write(chunk)
                     if total:
-                        progress(10 + 45 * got / total, f'بينزّل: {got/1e6:.0f} ميجا')
+                        progress(35 + 20 * got / total, f'بينزّل: {got/1e6:.0f} ميجا')
+            if not got or (total and got != total):
+                raise RuntimeError(YOUTUBE_SERVICE_UNCONFIGURED)
+        return out
+    finally:
+        try:
+            requests.delete(job_url, headers=headers,
+                            timeout=(10, 30), allow_redirects=False)
         except requests.RequestException:
-            if os.path.exists(out):
-                os.remove(out)
-            raise unreachable
-    if not got or (total and got != total):
-        if os.path.exists(out):
-            os.remove(out)
-        raise RuntimeError('الملف اللي رجع من سيرفر Railway ناقص.')
-    return out
+            pass
 
 
 def resolve_and_download(url, dest_dir, progress):
     """Return path of a local media file for this url."""
     url = url.strip()
     if is_youtube_url(url):
-        return _rename_for_upload(_youtube_via_service(url, dest_dir, progress), url)
+        return _youtube_service_download(url, dest_dir, progress)
     m = re.match(r'https?://(?:www\.)?gofile\.io/d/([A-Za-z0-9]+)', url)
     if m:
         raise RuntimeError(
@@ -276,7 +334,6 @@ def _ytdlp_error(err):
     if _RATE.search(err or ''):
         return RuntimeError('الموقع قال استنى (429)، فوقفنا المحاولات.'), False
     if _BOT.search(err or ''):
-        # يوتيوب ما بيعديش هنا أصلاً (Railway)، فالجملة عن الموقع عموماً
         return RuntimeError('الموقع طلب فحص روبوت من عنوان السيرفر ده، ودي مشكلة عنوان مش لينك.'), False
     if _NOVIDEO.search(err or ''):
         return RuntimeError('الموقع مش بيوري الفيديو ده لغير المسجلين، فنزّله على التليفون وارفعه كملف.'), False
@@ -293,20 +350,11 @@ def _ytdlp(binary, url, dest_dir, progress):
     node = shutil.which('node')
     if node:
         extra = ['--js-runtimes', 'node:' + node]
-    # مفيش كوكيز حساب في أي مسار: يوتيوب بيعدي على خدمة Railway، والباقي
-    # بينزل زي ما هو متاح لغير المسجلين.
-    # أعلى جودة من غير سقف: أحسن فيديو + أحسن صوت وندمجهم mp4. السقف 1080
-    # اللي كان هنا كان بينزّل نسخة أوطى لما الموقع يعرض أعلى من كده (زي فيسبوك
-    # اللي بيدي 4K أو ريلز 1080×1920). الدمج محتاج ffmpeg، ولو مش موجود
-    # بينزل أحسن ملف مجهّز (صوته معاه) بدل ما يفشل.
-    if shutil.which('ffmpeg'):
-        fmt = 'bv*+ba/b'
-        merge = ['--merge-output-format', 'mp4']
-    else:
-        fmt = 'b'
-        merge = []
-    cmd = [binary, '--no-config', '--no-plugin-dirs', '-f', fmt] + merge + [
-           '-o', out, '--no-playlist',
+    # مفيش كوكيز حساب في أي مسار: اللي بينزل هو المتاح لغير المسجلين.
+    # سقف 1080 مع بدائل: لو مفيش دمج صوت وصورة بينزل بأحسن ملف جاهز بدل ما يفشل.
+    fmt = 'bv*[height<=1080]+ba/b[height<=1080]/bv*+ba/b'
+    cmd = [binary, '--no-config', '--no-plugin-dirs', '-f', fmt,
+           '--merge-output-format', 'mp4', '-o', out, '--no-playlist',
            '--socket-timeout', '60', '--retries', '0', '--extractor-retries', '0',
            '--sleep-requests', '1'] + extra + ['--', url]
     for attempt in range(3):
@@ -325,29 +373,8 @@ def _ytdlp(binary, url, dest_dir, progress):
         time.sleep(2 * (attempt + 1))
     for f in os.listdir(dest_dir):
         if f.startswith('source.'):
-            path = os.path.join(dest_dir, f)
-            progress(50, 'نزل: ' + _describe_media(path))
-            return path
+            return os.path.join(dest_dir, f)
     raise RuntimeError('التنزيل خلص من غير ملف.')
-
-
-def _describe_media(path):
-    """WxH and size of the downloaded file, so the run log shows the real quality."""
-    size = os.path.getsize(path) / 1e6
-    text = f'{size:.0f} ميجا'
-    probe = shutil.which('ffprobe')
-    if probe:
-        try:
-            r = subprocess.run([probe, '-v', 'error', '-select_streams', 'v:0',
-                                '-show_entries', 'stream=width,height',
-                                '-of', 'csv=p=0:s=x', path],
-                               capture_output=True, text=True, timeout=60)
-            dims = (r.stdout or '').strip().splitlines()[0].strip()
-            if dims and 'x' in dims:
-                text = f'{dims} · {text}'
-        except Exception:
-            pass
-    return text
 
 def _http_download(url, dest_dir, progress):
     out = os.path.join(dest_dir, 'source.mp4')
