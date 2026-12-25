@@ -31,11 +31,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: '22'
       - name: Install
@@ -44,8 +44,6 @@ jobs:
           sudo apt-get install -y -qq ffmpeg
           pip install -q -U -r requirements.txt "yt-dlp[default,curl-cffi]"
           yt-dlp --version; node --version
-      # YouTube links go through the standalone Railway service; the runner
-      # never downloads YouTube itself and no account cookies are used.
       - name: Download and upload
         env:
           VIDEO_URL: ${{ inputs.video_url }}
