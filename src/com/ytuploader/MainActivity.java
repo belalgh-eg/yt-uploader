@@ -361,8 +361,9 @@ public class MainActivity extends Activity {
             s.setGravity(Gravity.CENTER);
             s.setOnClickListener(new View.OnClickListener() {
                 public void onClick(View v) {
-                    // مصدر يوتيوب وجهته Drive بقرار بلال، فالاختيار بيتثبت عليها
-                    if ("youtube".equals(platformOf(linkBox.getText().toString().trim()))) selectDest("drive");
+                    // مصدر يوتيوب أو gofile وجهته Drive، فالاختيار بيتثبت عليها
+                    String platform = platformOf(linkBox.getText().toString().trim());
+                    if ("youtube".equals(platform) || "gofile-source".equals(platform)) selectDest("drive");
                     else selectDest(DESTS[idx]);
                 }
             });
@@ -872,7 +873,8 @@ public class MainActivity extends Activity {
 
     private void startJob(String destination) {
         final String url = linkBox.getText().toString().trim();
-        if ("youtube".equals(platformOf(url))) destination = "drive";
+        String platform = platformOf(url);
+        if ("youtube".equals(platform) || "gofile-source".equals(platform)) destination = "drive";
         final String destFinal = destination;
         if (url.isEmpty()) { say("الصق لينك الأول."); return; }
         if (token().isEmpty()) { askToken(); return; }
@@ -1314,6 +1316,12 @@ public class MainActivity extends Activity {
                         || host.equals("youtu.be") || host.endsWith(".youtu.be")
                         || host.equals("youtube-nocookie.com") || host.endsWith(".youtube-nocookie.com")))
                 return "youtube";
+            // gofile كمصدر تنزيل، غير gofile كوجهة رفع
+            String path = uri.getPath() == null ? "" : uri.getPath();
+            if (("http".equals(scheme) || "https".equals(scheme))
+                    && (host.equals("gofile.io") || host.endsWith(".gofile.io"))
+                    && path.matches("/d/[A-Za-z0-9]+/?"))
+                return "gofile-source";
         } catch (Exception ignored) { }
         if (u.contains("facebook.com") || u.contains("fb.watch")) return "facebook";
         if (u.contains("tiktok.com")) return "tiktok";
@@ -1330,6 +1338,7 @@ public class MainActivity extends Activity {
         String p = platformOf(linkBox.getText().toString().trim());
         String name;
         if (p.equals("youtube")) { name = "يوتيوب — مدعوم"; if (!"drive".equals(dest) && mainButton != null && segments[0] != null) selectDest("drive"); }
+        else if (p.equals("gofile-source")) { name = "gofile — مدعوم"; if (!"drive".equals(dest) && mainButton != null && segments[0] != null) selectDest("drive"); }
         else if (p.equals("facebook")) name = "فيسبوك — مدعوم";
         else if (p.equals("tiktok")) name = "تيك توك — مدعوم";
         else if (p.equals("dailymotion")) name = "ديلي موشن — مدعوم";
