@@ -3,12 +3,15 @@
 
 Env: VIDEO_URL (required), TITLE, DESCRIPTION, TAGS, PRIVACY (public|private),
      TOKEN_JSON, CLIENT_JSON (repo secrets), YTDLP (optional path),
-     TRANSFER_SERVER_URL + TRANSFER_SERVICE_KEY (YouTube extractor service).
-YouTube sources always land on Drive (Bilal, 2026-12-25), whatever
-DESTINATION says; every other source keeps the chosen destination.
+     TRANSFER_SERVER_URL + TRANSFER_SERVICE_KEY (YouTube extractor service),
+     GOFILE_WT_SALT + GOFILE_MAX_FILE_BYTES (optional gofile overrides).
+YouTube sources always land on Drive (Bilal, 2026-12-25), and gofile
+sources do too: every file in the folder uploads one by one into the
+'YT Uploader' Drive folder, whatever DESTINATION says. Every other
+source keeps the chosen destination.
 Writes the watch URL to $GITHUB_STEP_SUMMARY and prints it.
 """
-import json, os, sys, tempfile, shutil, time
+import json, mimetypes, os, sys, tempfile, shutil, time
 import requests
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -25,7 +28,7 @@ def main():
     tags = [t.strip() for t in (os.environ.get('TAGS') or '').split(',') if t.strip()]
     publish = (os.environ.get('PRIVACY') or 'public').strip().lower() != 'private'
     destination = (os.environ.get('DESTINATION') or 'youtube').strip().lower()
-    if server.is_youtube_url(url):
+    if server.is_youtube_url(url) or server.is_gofile_url(url):
         destination = 'drive'
     share = (os.environ.get('SHARE') or '0').strip() in ('1', 'true', 'yes')
 
@@ -34,13 +37,18 @@ def main():
 
     tmp = tempfile.mkdtemp(prefix='job-')
     try:
-        path = server.resolve_and_download(url, tmp, progress)
-        progress(55, f'نزل الملف: {os.path.getsize(path)/1e6:.1f} ميجا')
+        paths = server.resolve_and_download_files(url, tmp, progress)
+        for path in paths:
+            progress(55, f'نزل الملف: {os.path.getsize(path)/1e6:.1f} ميجا')
         if destination == 'drive':
-            link = drive_upload(path, progress, share)
-            print('DRIVE', link)
-            _summary(f'- file: {os.path.basename(path)}\n- drive: {link}\n')
+            lines = []
+            for path in paths:
+                link = drive_upload(path, progress, share)
+                print('DRIVE', link)
+                lines.append(f'- file: {os.path.basename(path)}\n- drive: {link}\n')
+            _summary(''.join(lines))
             return 0
+        path = paths[0]
         if destination == 'gofile':
             link = gofile_upload(path, progress)
             print('GOFILE', link)
@@ -94,14 +102,17 @@ def drive_upload(path, progress, share=False):
         progress(63, 'عملت مجلد YT Uploader في الدرايف')
     progress(70, 'بيرفع على Google Drive…')
     name = os.path.basename(path)
+    # الـmime حسب امتداد الملف نفسه، مش video/mp4 ثابت لكل حاجة
+    mime = mimetypes.guess_type(name)[0] or 'application/octet-stream'
     with open(path, 'rb') as fh:
         r = requests.post(
             'https://www.googleapis.com/upload/drive/v3/files',
             params={'uploadType': 'multipart', 'fields': 'id,name,webViewLink'},
             headers=auth,
             files={
-                'metadata': (None, json.dumps({'name': name, 'parents': [folder]}), 'application/json'),
-                'file': (name, fh, 'video/mp4'),
+                'metadata': (None, json.dumps({'name': name, 'parents': [folder],
+                                               'mimeType': mime}), 'application/json'),
+                'file': (name, fh, mime),
             },
             timeout=3600,
         )

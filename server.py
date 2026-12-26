@@ -10,8 +10,10 @@ Env:
   CLIENT_JSON   OAuth client json (string) - defaults to ./client_secret.json
   TOKEN_JSON    OAuth token json (string)  - defaults to ./token.json
   YTDLP         optional path to a yt-dlp binary for social links
+  GOFILE_WT_SALT          optional override for gofile's rotating website-token salt
+  GOFILE_MAX_FILE_BYTES   optional per-file size cap for gofile downloads
 """
-import json, os, re, shutil, subprocess, tempfile, threading, time, urllib.parse, uuid
+import hashlib, json, os, re, shutil, subprocess, tempfile, threading, time, urllib.parse, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import requests
@@ -133,9 +135,237 @@ def access_token():
 
 
 # ---------- download ----------
-def _gofile_direct(url):
-    """gofile share links need a premium API token to resolve; refuse clearly."""
-    return None
+# gofile كمصدر: الـAPI الرسمي بقى Premium للطلبات العادية، لكن تطبيق
+# الويب الرسمي بيشتغل بحساب ضيف (POST /accounts) وهيدر X-Website-Token
+# محسوب sha256 من الـUser-Agent واللغة (X-BL) وتوكن الضيف وفترة زمنية
+# أربع ساعات وملح بيتبدل من وقت للتاني. الملح اللي تحت مستخرج حيًا
+# 2026-12-26 من https://gofile.io/js/wt.obf.js، ولو اتبدل وبدأ الرد
+# يرجع error-notPremium يبقى الملح الجديد يتحط في GOFILE_WT_SALT من
+# غير دفع كود. تنزيل الملف نفسه محتاج كوكي accountToken بتوكن الضيف.
+# لسه ما اتجربش تنزيل حي بالملح ده (إعادة الفحص وقعت timeout شبكة).
+GOFILE_API = 'https://api.gofile.io'
+GOFILE_WT_SALT_DEFAULT = '12af056dacea0b'
+GOFILE_LANG = 'en-US'
+# سقف حجم كل ملف لوحده قبل ما ينزل، وبيتغير من GOFILE_MAX_FILE_BYTES.
+GOFILE_MAX_FILE_BYTES_DEFAULT = 2_000_000_000
+_GOFILE_TRANSIENT = 'الموقع ما ردّش على السيرفر في الوقت المعقول، جرّب تاني بعد شوية.'
+
+
+def _human_size(n):
+    """حجم بشري بالميجا أو الجيجا، عمره ما يطلع بايت خام."""
+    n = max(0, int(n or 0))
+    if n >= 1_000_000_000:
+        return f'{n / 1e9:.1f} جيجا'
+    if n >= 10_000_000:
+        return f'{n / 1e6:.0f} ميجا'
+    text = f'{n / 1e6:.3f}'.rstrip('0').rstrip('.')
+    return f'{text} ميجا'
+
+
+def _gofile_code(url):
+    """Share code of a gofile.io/d/<code> link, else None. Host-checked."""
+    try:
+        u = urllib.parse.urlparse((url or '').strip())
+        host = (u.hostname or '').lower().rstrip('.')
+    except ValueError:
+        return None
+    if u.scheme not in ('http', 'https'):
+        return None
+    if host != 'gofile.io' and not host.endswith('.gofile.io'):
+        return None
+    m = re.fullmatch(r'/d/([A-Za-z0-9]+)/?', u.path or '')
+    return m.group(1) if m else None
+
+
+def is_gofile_url(url):
+    return _gofile_code(url) is not None
+
+
+def _gofile_website_token(token):
+    salt = (os.environ.get('GOFILE_WT_SALT') or '').strip() or GOFILE_WT_SALT_DEFAULT
+    bucket = int(time.time() // 14400)
+    raw = f'{UA}::{GOFILE_LANG}::{token}::{bucket}::{salt}'
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def _gofile_max_bytes():
+    try:
+        value = int((os.environ.get('GOFILE_MAX_FILE_BYTES') or '').strip())
+    except ValueError:
+        value = 0
+    return value if value > 0 else GOFILE_MAX_FILE_BYTES_DEFAULT
+
+
+def _gofile_refusal(payload, http_status):
+    """سبب الرفض الحقيقي: status بتاع gofile زي ما رجع."""
+    status = (payload or {}).get('status') if isinstance(payload, dict) else None
+    return RuntimeError(f'gofile رفض ({status or http_status}).')
+
+
+def _gofile_json(resp):
+    try:
+        payload = resp.json()
+    except Exception:
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def _gofile_guest_token():
+    try:
+        r = requests.post(GOFILE_API + '/accounts',
+                          headers={'User-Agent': UA, 'X-BL': GOFILE_LANG},
+                          timeout=60)
+    except requests.RequestException:
+        raise RuntimeError(_GOFILE_TRANSIENT)
+    payload = _gofile_json(r)
+    token = ((payload or {}).get('data') or {}).get('token')
+    if r.status_code != 200 or (payload or {}).get('status') != 'ok' or not token:
+        raise _gofile_refusal(payload, r.status_code)
+    return token
+
+
+def _gofile_children(content_id, token):
+    """كل أبناء فولدر واحد، بتصفح page/pageSize لحد ما hasNextPage يقف."""
+    headers = {'User-Agent': UA, 'X-BL': GOFILE_LANG,
+               'X-Website-Token': _gofile_website_token(token),
+               'Authorization': 'Bearer ' + token}
+    children = {}
+    page = 1
+    while page <= 1000:
+        try:
+            r = requests.get(f'{GOFILE_API}/contents/{content_id}',
+                             params={'page': page, 'pageSize': 100},
+                             headers=headers, timeout=60)
+        except requests.RequestException:
+            raise RuntimeError(_GOFILE_TRANSIENT)
+        payload = _gofile_json(r)
+        if r.status_code != 200 or (payload or {}).get('status') != 'ok':
+            raise _gofile_refusal(payload, r.status_code)
+        data = payload.get('data') or {}
+        page_children = data.get('children')
+        if isinstance(page_children, dict):
+            children.update(page_children)
+        elif data.get('link'):
+            # محتوى ملف واحد من غير children: هو نفسه الملف
+            children[data.get('id') or content_id] = data
+        metadata = payload.get('metadata') or data.get('metadata') or {}
+        if not metadata.get('hasNextPage'):
+            break
+        page += 1
+    return children
+
+
+def _gofile_safe_name(name, fallback):
+    name = re.sub(r'[\x00-\x1f/\\]+', '-', str(name or '')).strip().strip('.')
+    if not name:
+        name = fallback
+    if len(name) > 180:
+        stem, ext = os.path.splitext(name)
+        name = stem[:180 - len(ext)] + ext
+    return name
+
+
+def _gofile_collect(content_id, token, prefix, out, seen_folders, depth=0):
+    """يفرد الفولدرات الفرعية: اسم الملف بيسبقه اسم فولدره الفرعي
+    (وكل مستوى أعمق بيضيف اسمه) عشان ملفين بنفس الاسم في فولدرين
+    مختلفين ما يتصادموش، وكلهم بيترفعوا في مجلد YT Uploader نفسه."""
+    if depth > 20:
+        return
+    for child_id, child in _gofile_children(content_id, token).items():
+        if not isinstance(child, dict):
+            continue
+        name = _gofile_safe_name(child.get('name'), str(child_id))
+        if child.get('link') or child.get('type') == 'file':
+            try:
+                size = int(child.get('size') or 0)
+            except (TypeError, ValueError):
+                size = 0
+            out.append({'name': prefix + name, 'size': size,
+                        'link': child.get('link'),
+                        'mimetype': child.get('mimetype') or ''})
+        else:
+            folder_id = child.get('id') or child_id
+            if folder_id in seen_folders:
+                continue
+            seen_folders.add(folder_id)
+            _gofile_collect(folder_id, token, f'{prefix}{name} - ',
+                            out, seen_folders, depth + 1)
+
+
+def _gofile_download(code, dest_dir, progress):
+    """نزّل كل ملفات لينك gofile بأسمائها، وارجع بقائمة المسارات."""
+    progress(5, 'بينزّل من الرابط…')
+    token = _gofile_guest_token()
+    files = []
+    _gofile_collect(code, token, '', files, {code})
+    if not files:
+        raise RuntimeError('gofile رفض: مفيش ملفات في اللينك ده.')
+    cap = _gofile_max_bytes()
+    # الرفض بالحجم قبل تنزيل أي ملف، مش بعد ما نصهم ينزل
+    for f in files:
+        if f['size'] > cap:
+            raise RuntimeError(
+                f"gofile رفض: {f['name']} حجمه {_human_size(f['size'])} "
+                f"وده أكبر من السقف {_human_size(cap)}.")
+    total = sum(f['size'] for f in files)
+    done = 0
+    paths = []
+    used = set()
+    for f in files:
+        name = _gofile_safe_name(f['name'], 'file')
+        stem, ext = os.path.splitext(name)
+        candidate, n = name, 2
+        while candidate in used or os.path.exists(os.path.join(dest_dir, candidate)):
+            candidate = f'{stem} ({n}){ext}'
+            n += 1
+        used.add(candidate)
+        out = os.path.join(dest_dir, candidate)
+        if not f['link']:
+            raise RuntimeError(f"gofile رفض: {name} مالوش لينك تنزيل.")
+        try:
+            resp = requests.get(
+                f['link'], stream=True, timeout=(10, 300),
+                headers={'User-Agent': UA,
+                         'Cookie': 'accountToken=' + token})
+        except requests.RequestException:
+            raise RuntimeError(_GOFILE_TRANSIENT)
+        with resp:
+            if resp.status_code == 429:
+                raise _rate_limited(f['link'], resp.headers)
+            if resp.status_code != 200:
+                raise RuntimeError(f'gofile رفض ({resp.status_code}).')
+            ctype = resp.headers.get('Content-Type', '')
+            if 'text/html' in ctype and 'html' not in f['mimetype']:
+                raise RuntimeError('gofile رفض: اللي رجع صفحة مش ملف.')
+            got = 0
+            try:
+                with open(out, 'wb') as fh:
+                    for chunk in resp.iter_content(1 << 20):
+                        if not chunk:
+                            continue
+                        got += len(chunk)
+                        if got > cap:
+                            raise RuntimeError(
+                                f"gofile رفض: {name} حجمه {_human_size(got)} "
+                                f"وده أكبر من السقف {_human_size(cap)}.")
+                        fh.write(chunk)
+                        if total:
+                            progress(10 + 45 * (done + got) / total,
+                                     f'بينزّل: {(done + got) / 1e6:.0f} ميجا')
+            except requests.RequestException:
+                raise RuntimeError(_GOFILE_TRANSIENT)
+            except RuntimeError:
+                if os.path.exists(out):
+                    os.remove(out)
+                raise
+        if f['size'] and got != f['size']:
+            os.remove(out)
+            raise RuntimeError(
+                f"gofile رفض: {name} نزل ناقص "
+                f"({_human_size(got)} من {_human_size(f['size'])}).")
+        done += got
+        paths.append(out)
+    return paths
 
 
 _YOUTUBE_HOSTS = ('youtube.com', 'youtu.be', 'youtube-nocookie.com')
@@ -280,23 +510,31 @@ def _youtube_service_download(url, dest_dir, progress):
             pass
 
 
-def resolve_and_download(url, dest_dir, progress):
-    """Return path of a local media file for this url."""
+def resolve_and_download_files(url, dest_dir, progress):
+    """Return local paths for this url: one file, or every gofile file."""
     url = url.strip()
     if is_youtube_url(url):
-        return _youtube_service_download(url, dest_dir, progress)
-    m = re.match(r'https?://(?:www\.)?gofile\.io/d/([A-Za-z0-9]+)', url)
-    if m:
-        raise RuntimeError(
-            'روابط gofile محتاجة حساب premium عشان السيرفر ينزّلها. '
-            'ابعت رابط مباشر للملف أو رابط Google Drive عام.')
+        return [_youtube_service_download(url, dest_dir, progress)]
+    code = _gofile_code(url)
+    if code:
+        return _gofile_download(code, dest_dir, progress)
     m = re.search(r'drive\.google\.com/(?:file/d/|open\?id=|uc\?id=)([A-Za-z0-9_-]{10,})', url)
     if m:
-        return _drive_download(m.group(1), dest_dir, progress)
+        return [_drive_download(m.group(1), dest_dir, progress)]
     ytdlp = os.environ.get('YTDLP') or shutil.which('yt-dlp')
     if ytdlp and not re.search(r'\.(mp4|mov|m4v|webm|mkv)(\?|$)', url, re.I):
-        return _rename_for_upload(_ytdlp(ytdlp, url, dest_dir, progress), url)
-    return _rename_for_upload(_http_download(url, dest_dir, progress), url)
+        return [_rename_for_upload(_ytdlp(ytdlp, url, dest_dir, progress), url)]
+    return [_rename_for_upload(_http_download(url, dest_dir, progress), url)]
+
+
+def resolve_and_download(url, dest_dir, progress):
+    """Return path of a local media file for this url.
+
+    Single-file callers only (the web page): a multi-file gofile folder
+    downloads in full and this returns its first file. The runner uses
+    resolve_and_download_files so every file reaches Drive.
+    """
+    return resolve_and_download_files(url, dest_dir, progress)[0]
 
 
 def _drive_download(fid, dest_dir, progress):

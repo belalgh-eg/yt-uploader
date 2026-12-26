@@ -3,11 +3,11 @@
   "package": "com.ytuploader",
   "repo": "https://github.com/belalgh-eg/yt-uploader",
   "current": {
-    "versionCode": 18,
-    "versionName": "1.17",
-    "releaseDate": "2026-12-25",
-    "releaseUrl": "https://github.com/belalgh-eg/yt-uploader/releases/tag/v1.17",
-    "apk": "https://github.com/belalgh-eg/yt-uploader/releases/download/v1.17/yt-uploader.apk"
+    "versionCode": 19,
+    "versionName": "1.18",
+    "releaseDate": "2026-12-26",
+    "releaseUrl": "https://github.com/belalgh-eg/yt-uploader/releases/tag/v1.18",
+    "apk": "https://github.com/belalgh-eg/yt-uploader/releases/download/v1.18/yt-uploader.apk"
   },
   "patches": [
     {
@@ -212,6 +212,15 @@
         "الرانر نفسه ما بينزّلش يوتيوب أبدًا، ولو الخدمة رفضت أو عنوانها ومفتاحها مش محطوطين بيقف ويقول السبب من غير محاولة بديلة. مفيش كوكيز حساب في أي مسار.",
         "الخدمة متظبطة على ديسك واحد جيجا: مهمة واحدة في المرة، جودة 720 بتنزل درجة لو الحجم عدى 300 ميجا، والملف المؤقت بيتمسح بعد السحب.",
         "باقي المواقع ووجهات الرفع زي ما هي، واترفعت إصدارات أكشنز GitHub لأول إصدارات على Node 24."
+      ]
+    },
+    {
+      "versionCode": 19,
+      "versionName": "1.18",
+      "releaseDate": "2026-12-26",
+      "title": "تنزيل gofile لدرايف",
+      "changes": [
+        "لينك gofile بقى مصدر تنزيل: الملف أو كل ملفات الفولدر بتنزل على الرانر وتترفع واحد واحد في مجلد YT Uploader على Google Drive بأسمائها، وملفات الفولدرات الفرعية اسمها بيسبقه اسم الفولدر الفرعي عشان ما يحصلش تصادم، والوجهة بتتثبت على Drive زي يوتيوب. سقف حجم كل ملف 2 جيجا وبيتغير من GOFILE_MAX_FILE_BYTES، وملح هيدر gofile بيتغير من GOFILE_WT_SALT لو اتبدل."
       ]
     }
   ]
