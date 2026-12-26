@@ -56,6 +56,8 @@ jobs:
           SHARE: ${{ inputs.share }}
           TRANSFER_SERVER_URL: ${{ secrets.TRANSFER_SERVER_URL }}
           TRANSFER_SERVICE_KEY: ${{ secrets.TRANSFER_SERVICE_KEY }}
+          GOFILE_WT_SALT: ${{ vars.GOFILE_WT_SALT }}
+          GOFILE_MAX_FILE_BYTES: ${{ vars.GOFILE_MAX_FILE_BYTES }}
           TOKEN_JSON: ${{ secrets.TOKEN_JSON }}
           CLIENT_JSON: ${{ secrets.CLIENT_JSON }}
         run: python runner.py
